@@ -1,0 +1,1992 @@
+<!DOCTYPE html>
+<!-- ============================================================
+     PANEL REMOTO DE SILOS — para ver las granjas desde internet
+     Copyright (c) 2026 Agustín Roy. Todos los derechos reservados.
+     Ver LICENSE.txt — prohibida su copia o uso sin autorización.
+     ============================================================
+     Un solo archivo, sin servidores propios ni costos:
+     - Los datos salen de ThingSpeak (cuenta gratis, una por granja).
+     - Las granjas que cargás quedan guardadas EN TU NAVEGADOR
+       (localStorage): nadie más las ve.
+     - Sirve igual para un productor (su granja) o un integrador
+       (todas sus granjas): tener la clave de lectura de un canal
+       ES el permiso para ver esa granja.
+     Cómo publicarlo gratis con GitHub Pages: ver 4-PANEL-REMOTO.md
+     ============================================================ -->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f2f4f0">
+<title>Panel de silos</title>
+<style>
+  :root {
+    --verde:#3fae4c; --amarillo:#e6a817; --rojo:#d9432f; --azul:#3a6ea5;
+    --fondo:#f2f4f0; --tarjeta:#ffffff; --realzada:#f4f7f2;
+    --tinta:#222222; --tinta-suave:#666666; --borde:#dde3da;
+    --alerta-bg:#fdf6dd; --alerta-tinta:#8a6d00;
+    --peligro-bg:#fde3e0; --peligro-tinta:#a33333;
+    --gris-boton:#eeeeee; --gris-boton-tinta:#555555;
+    /* verde "de texto": el verde trigo puro no llega al contraste 4.5:1 sobre fondos claros */
+    --exito-bg:#e2f2e4; --exito-tinta:#256b30;
+    /* curvas de easing: las de CSS por defecto son débiles y se sienten lentas */
+    --ease-out:cubic-bezier(.23,1,.32,1);
+    --ease-in-out:cubic-bezier(.77,0,.175,1);
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--fondo); color:var(--tinta); padding:12px; max-width:980px; margin:0 auto; }
+  header { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:8px; }
+  h1 { font-size:1.4em; letter-spacing:-.01em; }
+  button { transition:transform 140ms var(--ease-out); }
+  button:active { transform:scale(.97); }
+  button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline:2px solid var(--azul); outline-offset:2px; }
+  .sr-solo { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  .acciones button { border:0; background:var(--verde); color:#fff; font-weight:600; padding:11px 14px; border-radius:10px; font-size:.95em; cursor:pointer; }
+
+  /* ---- Pantalla de elección (primera vez) ---- */
+  #pantallaRol { max-width:420px; margin:40px auto; text-align:center; display:none; }
+  #pantallaRol h2 { margin-bottom:18px; font-size:1.4em; }
+  #pantallaRol .rol { display:block; width:100%; background:var(--tarjeta); border:2px solid var(--borde); border-radius:14px;
+                      padding:16px; margin-bottom:12px; font-size:1.1em; font-weight:700; cursor:pointer; color:var(--tinta);
+                      transition:border-color 150ms ease, transform 120ms var(--ease-out); }
+  #pantallaRol .rol:active { transform:scale(.98); }
+  #pantallaRol .rol small { display:block; font-weight:400; color:var(--tinta-suave); font-size:.8em; margin-top:4px; }
+  @media (hover:hover) and (pointer:fine){ #pantallaRol .rol:hover { border-color:var(--verde); } }
+  #pantallaRol .nota { font-size:.8em; color:var(--tinta-suave); line-height:1.5; }
+
+  /* ---- Tarjetas de granja ---- */
+  .granja { background:var(--tarjeta); border-radius:14px; padding:14px 16px; box-shadow:0 1px 4px rgba(0,0,0,.08); margin-bottom:14px; }
+  .g-cab { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; }
+  .g-nom { font-weight:700; font-size:1.4em; line-height:1.2; }
+  .g-der { display:inline-flex; align-items:center; gap:8px; font-size:.8em; color:var(--tinta-suave); white-space:nowrap; }
+  .g-der button { border:0; background:none; cursor:pointer; font-size:1.1em;
+                  min-width:44px; min-height:44px; padding:8px; border-radius:10px;
+                  display:inline-flex; align-items:center; justify-content:center; }
+
+  /* ---- Resumen cruzado (solo rol integrador, 2+ granjas) ---- */
+  .ri-cta { font-size:.8em; color:var(--tinta-suave); }
+  .ri-ok { font-size:.9em; color:var(--tinta-suave); }
+  .ri-lista { display:flex; flex-direction:column; gap:4px; }
+  .ri-fila { display:flex; align-items:center; gap:10px; width:100%; border:0; background:none; cursor:pointer;
+             min-height:44px; padding:8px; border-radius:10px; font-size:.95em; color:var(--tinta); text-align:left;
+             transition:background-color 150ms ease, transform 120ms var(--ease-out); }
+  .ri-fila:active { transform:scale(.98); }
+  @media (hover:hover) and (pointer:fine){ .ri-fila:hover { background:var(--realzada); } }
+  .ri-punto { width:10px; height:10px; border-radius:50%; flex:0 0 auto; }
+  .ri-nom { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ri-pct { font-weight:700; flex:0 0 auto; }
+
+  .g-silos { display:flex; flex-wrap:wrap; gap:6px; }
+  .msilo { width:96px; text-align:center; cursor:pointer; padding:4px 2px; border-radius:10px; position:relative;
+           transition:background-color 150ms ease, transform 120ms var(--ease-out); }
+  .msilo:active { transform:scale(.96); }
+  @media (hover:hover) and (pointer:fine){ .msilo:hover { background:var(--realzada); } }
+  .msilo svg { display:block; height:120px; margin:0 auto; }
+  .m-nom { font-size:.8em; color:var(--tinta-suave); font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .msilo.viejo::after {
+    content:'⏱'; position:absolute; top:0; right:6px; font-size:.85em; line-height:1;
+    background:var(--tarjeta); border-radius:50%; padding:2px; box-shadow:0 1px 3px rgba(0,0,0,.25);
+  }
+  .g-err { color:var(--peligro-tinta); font-size:.85em; font-weight:600; margin-top:6px; display:none; }
+  .g-aviso { color:var(--alerta-tinta); font-size:.85em; margin-top:6px; display:none; font-weight:600; }
+  .vacio { text-align:center; color:var(--tinta-suave); padding:36px 12px; line-height:1.8; }
+  .pie { text-align:center; font-size:.85em; margin-top:10px; color:var(--tinta-suave); }
+  .pie a { color:var(--azul); text-decoration:none; font-weight:600; }
+
+  /* ---- Ventanas (agregar granja / exportar / detalle) ---- */
+  .fondo { position:fixed; left:0; top:0; right:0; bottom:0; background:rgba(20,25,20,.45);
+           backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
+           display:none; z-index:8; opacity:0; transition:opacity 200ms ease; }
+  .fondo.show { opacity:1; }
+  .modal { position:fixed; z-index:9; background:var(--tarjeta); border-radius:16px; box-shadow:0 10px 34px rgba(0,0,0,.35);
+           padding:16px; display:none; left:50%; top:50%; width:min(420px, calc(100vw - 24px));
+           max-height:calc(100vh - 24px); max-height:calc(100dvh - 24px); overflow:auto;
+           transform:translate(-50%,-50%) scale(.95); opacity:0;
+           transition:transform 220ms var(--ease-out), opacity 200ms var(--ease-out); }
+  .modal.show { transform:translate(-50%,-50%) scale(1); opacity:1; }
+  .modal h2 { font-size:1.4em; line-height:1.2; margin-bottom:10px; }
+  .modal label { display:block; font-size:.8em; font-weight:600; color:var(--tinta-suave); margin:10px 0 3px; }
+  .modal input, .modal textarea { width:100%; padding:10px; border:1px solid #ccc; border-radius:8px; font-size:1em; transition:border-color 150ms ease; }
+  .modal input.invalido, .modal textarea.invalido { border-color:var(--rojo); }
+  .campo-error { color:var(--peligro-tinta); font-size:.8em; font-weight:600; margin-top:4px; display:none; line-height:1.4; }
+  .campo-error.on { display:block; }
+  .modal textarea { height:110px; font-family:monospace,monospace; font-size:1em; }
+  .modal .nota { font-size:.8em; color:var(--tinta-suave); margin-top:6px; line-height:1.5; }
+  .modal .botones { display:flex; gap:8px; margin-top:14px; }
+  .modal button { flex:1; padding:11px; border:0; border-radius:10px; font-size:1em; font-weight:600; cursor:pointer; }
+  .b-ok { background:var(--verde); color:#fff; }
+  .b-gris { background:var(--gris-boton); color:var(--gris-boton-tinta); }
+  .b-rojo { background:var(--peligro-bg); color:var(--peligro-tinta); }
+  #modalConfirmar p { font-size:.95em; color:var(--tinta); line-height:1.5; margin:0; }
+
+  /* ---- Crianzas (consumo por galpón, FCR y FEP) ---- */
+  .modal.ancho { width:min(620px, calc(100vw - 20px)); max-height:calc(100vh - 24px); overflow:auto; }
+  .cr-item { border:1px solid var(--borde); border-radius:14px; padding:10px 12px; margin-bottom:8px; cursor:pointer;
+             transition:border-color 150ms ease, background-color 150ms ease, transform 120ms var(--ease-out); }
+  .cr-item:active { transform:scale(.98); }
+  @media (hover:hover) and (pointer:fine){ .cr-item:hover { border-color:var(--verde); background:var(--realzada); } }
+  .cr-cab { display:flex; justify-content:space-between; gap:8px; align-items:baseline; }
+  .cr-nom { font-weight:700; }
+  .cr-est { font-size:.8em; font-weight:600; color:var(--exito-tinta); white-space:nowrap; }
+  .cr-est.cerrada { color:var(--tinta-suave); }
+  .cr-sub { font-size:.8em; color:var(--tinta-suave); margin-top:2px; }
+  .cr-res { font-size:.85em; color:var(--tinta); margin-top:4px; }
+  .cr-headline { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:10px 0; }
+  .cr-hl-item { background:var(--realzada); border-radius:10px; padding:12px 8px; text-align:center; }
+  .cr-hl-etq { display:block; font-size:.8em; font-weight:600; color:var(--tinta-suave); }
+  .cr-hl-num { display:block; font-size:2.4em; font-weight:700; line-height:1.15; margin:2px 0; letter-spacing:-.02em; }
+  .cr-hl-estado { display:inline-block; font-size:.8em; font-weight:600; border-radius:999px; padding:3px 10px; }
+  .cr-hl-estado.sin { color:var(--tinta-suave); background:none; padding:0; }
+  .cr-hl-item.bien .cr-hl-num { color:var(--exito-tinta); }
+  .cr-hl-item.bien .cr-hl-estado { background:var(--exito-bg); color:var(--exito-tinta); }
+  .cr-hl-item.regular .cr-hl-num { color:var(--alerta-tinta); }
+  .cr-hl-item.regular .cr-hl-estado { background:var(--alerta-bg); color:var(--alerta-tinta); }
+  .cr-hl-item.mal .cr-hl-num { color:var(--peligro-tinta); }
+  .cr-hl-item.mal .cr-hl-estado { background:var(--peligro-bg); color:var(--peligro-tinta); }
+  .cr-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(104px,1fr)); gap:6px; margin:10px 0; }
+  .cr-box { background:var(--realzada); border-radius:10px; padding:8px 6px; text-align:center; }
+  .cr-box b { display:block; font-size:1.25em; }
+  .cr-box span { font-size:.8em; color:var(--tinta-suave); }
+  .cr-falta { font-size:.8em; color:var(--alerta-tinta); background:var(--alerta-bg); border-radius:8px; padding:8px 10px; margin:8px 0; line-height:1.5; }
+  .cr-aviso { font-size:.8em; color:var(--peligro-tinta); background:var(--peligro-bg); border-radius:8px; padding:8px 10px; margin:8px 0; line-height:1.5; }
+  .cr-botones { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
+  .cr-botones button { flex:1 1 45%; padding:9px 6px; border:0; border-radius:10px; font-size:.9em; font-weight:600; cursor:pointer; background:var(--realzada); color:var(--tinta); }
+  .cr-botones button.verde { background:var(--verde); color:#fff; }
+  .cr-botones button.rojo { background:var(--peligro-bg); color:var(--peligro-tinta); }
+  #crGrafica { width:100%; height:170px; }
+  .cr-lista-pes { font-size:.85em; margin-top:10px; }
+  .cr-lista-pes div { display:flex; align-items:center; justify-content:space-between; min-height:44px; padding:0 0 0 4px; border-bottom:1px dashed var(--gris-boton); }
+  .cr-lista-pes button { border:0; background:none; color:var(--peligro-tinta); cursor:pointer;
+                          min-width:44px; min-height:44px; padding:8px; border-radius:10px;
+                          display:inline-flex; align-items:center; justify-content:center; }
+  .volver { border:0; background:none; color:var(--azul); font-weight:600; cursor:pointer; font-size:.9em; padding:0; margin-bottom:6px; }
+
+  /* ---- Tarjeta de detalle del silo (crece desde el silo tocado) ---- */
+  #tarjetaDet { position:fixed; z-index:9; background:var(--tarjeta); border-radius:16px; box-shadow:0 10px 34px rgba(0,0,0,.35);
+                padding:0 16px 14px; display:none; transform-origin:top left; transition:transform 340ms var(--ease-out), opacity 260ms var(--ease-out); overflow:auto; }
+  /* La barra visual es chica, pero el área que se puede agarrar es de 44px de alto (todo el ancho de la tarjeta) */
+  .dt-handle { height:44px; margin:0 -16px 4px; display:flex; align-items:center; justify-content:center; cursor:grab; touch-action:none; }
+  .dt-handle::before { content:''; width:36px; height:5px; border-radius:3px; background:var(--gris-boton); }
+  .dt-handle:active { cursor:grabbing; }
+  #btnCerrar { position:absolute; top:52px; right:6px; border:0; background:var(--gris-boton); color:var(--gris-boton-tinta); width:44px; height:44px; border-radius:50%; font-size:1.05em; cursor:pointer; }
+  #tarjetaDet h2 { font-size:1.4em; line-height:1.2; margin:2px 48px 2px 0; }
+  #detGranja { font-size:.85em; color:var(--tinta-suave); margin-bottom:10px; }
+  .det-panel { display:flex; gap:14px; align-items:center; }
+  .det-panel svg { flex:0 0 38%; max-width:170px; }
+  .det-datos { flex:1; text-align:center; }
+  .det-datos .pct { font-size:3.2em; font-weight:700; line-height:1.1; letter-spacing:-.02em; }
+  .det-datos .detalle { font-size:.85em; color:var(--tinta-suave); margin-top:10px; line-height:1.7; }
+  #tarjetaDet h3 { font-size:1em; color:var(--tinta); margin:14px 0 6px; }
+  #detGrafica { width:100%; height:180px; }
+  .sinhist { text-align:center; color:var(--tinta-suave); font-size:.9em; padding:18px 0; display:none; }
+  #detNivel { transition:y 420ms var(--ease-in-out), height 420ms var(--ease-in-out), fill 300ms ease; }
+
+  /* ---- Entrada escalonada de silos (solo la primera vez que llegan datos de esa granja) ---- */
+  @keyframes msiloEntra { from { opacity:0; transform:translateY(6px) scale(.96); } }
+  .g-silos.entra .msilo { animation:msiloEntra 320ms var(--ease-out) both; }
+  .g-silos.entra .msilo:nth-child(1) { animation-delay:0ms; }
+  .g-silos.entra .msilo:nth-child(2) { animation-delay:40ms; }
+  .g-silos.entra .msilo:nth-child(3) { animation-delay:80ms; }
+  .g-silos.entra .msilo:nth-child(4) { animation-delay:120ms; }
+  .g-silos.entra .msilo:nth-child(5) { animation-delay:160ms; }
+  .g-silos.entra .msilo:nth-child(n+6) { animation-delay:200ms; }
+
+  /* ---- Esqueleto de carga (mientras llegan los primeros datos de una granja) ---- */
+  .skel-silo { width:96px; height:132px; border-radius:10px; background:var(--realzada); animation:skelPulso 1s ease-in-out infinite alternate; }
+  .skel-silo + .skel-silo { animation-delay:150ms; }
+  @keyframes skelPulso { from { opacity:.45; } to { opacity:1; } }
+
+  @media (prefers-reduced-motion:reduce) {
+    /* Menos movimiento no es cero: se apagan desplazamientos y escalas, se conservan los fundidos */
+    .modal { transition:opacity 150ms ease !important; }
+    #tarjetaDet { transition:opacity 150ms ease !important; transform:none !important; }
+    #detNivel { transition:fill 300ms ease !important; }
+    .g-silos.entra .msilo { animation:none !important; opacity:1; transform:none; }
+    .skel-silo { animation:none; opacity:.6; }
+  }
+  @media (prefers-reduced-transparency:reduce) {
+    .fondo { backdrop-filter:none; -webkit-backdrop-filter:none; background:rgba(10,14,10,.8); }
+  }
+  @media (prefers-contrast:more) {
+    .modal, #tarjetaDet { border:1px solid var(--tinta); }
+    .fondo { background:rgba(0,0,0,.7); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="titulo">🌾 Panel de silos</h1>
+  <div class="acciones"><button id="btnAgregar">＋ Agregar granja</button></div>
+</header>
+
+<div id="pantallaRol">
+  <h2>¿Quién sos?</h2>
+  <button class="rol" data-rol="productor">👨‍🌾 Soy productor<small>Quiero ver los silos de mi granja</small></button>
+  <button class="rol" data-rol="integrador">🏢 Soy integrador<small>Quiero ver los silos de todas mis granjas integradas</small></button>
+  <p class="nota">Esto solo cambia los textos de la página. En los dos casos las granjas
+  se agregan igual: con el número de canal y la clave de lectura de ThingSpeak
+  (los da quien instaló los silos — ver la guía 4-PANEL-REMOTO.md).</p>
+</div>
+
+<div id="lista"></div>
+
+<div class="vacio" id="vacio" style="display:none;">
+  Todavía no hay ninguna granja cargada.<br>
+  Tocá <b>＋ Agregar granja</b> y poné el número de canal y la clave de
+  lectura de ThingSpeak de la granja.<br>
+  Quedan guardadas en este navegador: la próxima vez entra directo.
+</div>
+
+<div class="pie" id="pie" style="display:none;">
+  <a href="#" id="lnkRefrescar">Actualizar ahora</a> ·
+  <a href="#" id="lnkExportar">Pasar a otro celular</a> ·
+  <a href="#" id="lnkRol">Cambiar tipo de usuario</a><br>
+  Los datos llegan por ThingSpeak y se actualizan cada 15 minutos.
+</div>
+
+<!-- Ventana: agregar / editar granja -->
+<div class="fondo" id="fondoModal"></div>
+<div class="modal" id="modalGranja" role="dialog" aria-modal="true" aria-labelledby="mgTitulo">
+  <h2 id="mgTitulo">Agregar granja</h2>
+  <label>Nombre de la granja (ej: Granja Don Pedro)</label>
+  <input id="mgNombre" maxlength="40">
+  <label>Número de canal de ThingSpeak (Channel ID)</label>
+  <input id="mgCanal" type="number" min="1">
+  <div class="campo-error" id="mgCanalError"></div>
+  <label>Clave de lectura (Read API Key)</label>
+  <input id="mgClave" maxlength="32" placeholder="(vacía si el canal es público)">
+  <div class="nota">
+    Estos datos los da quien configuró el puente de esa granja.
+    Están en thingspeak.com → el canal de la granja → API Keys.
+  </div>
+  <div class="botones">
+    <button class="b-gris" id="mgCancelar">Cancelar</button>
+    <button class="b-rojo" id="mgBorrar" style="display:none;">Borrar</button>
+    <button class="b-ok" id="mgGuardar">Guardar</button>
+  </div>
+</div>
+
+<!-- Ventana: exportar / importar la lista de granjas -->
+<div class="modal" id="modalExp" role="dialog" aria-modal="true" aria-labelledby="meTitulo">
+  <h2 id="meTitulo">Pasar las granjas a otro celular</h2>
+  <div class="nota" style="margin:0 0 8px;">
+    Copiá este texto y pegalo en el otro aparato (misma página →
+    "Pasar a otro celular" → pegar → Importar).
+  </div>
+  <textarea id="expTexto"></textarea>
+  <div class="campo-error" id="expTextoError"></div>
+  <div class="botones">
+    <button class="b-gris" id="expCerrar">Cerrar</button>
+    <button class="b-ok" id="expImportar">Importar lo pegado</button>
+  </div>
+</div>
+
+<!-- Ventana: crianzas de una granja -->
+<div class="modal ancho" id="modalCrianzas" role="dialog" aria-modal="true" aria-labelledby="mcTitulo">
+  <h2 id="mcTitulo">📊 Crianzas</h2>
+  <div class="nota" style="margin:0 0 10px;">
+    Una crianza es un lote de pollos en un galpón: de la entrada de los pollitos a la
+    venta. El panel mide cuánto alimento bajó de los silos en ese período y, con los
+    pesos que anotes, calcula el FCR y el FEP.
+  </div>
+  <div id="mcLista"></div>
+  <div class="botones">
+    <button class="b-gris" id="mcCerrar">Cerrar</button>
+    <button class="b-ok" id="mcNueva">＋ Nueva crianza</button>
+  </div>
+</div>
+
+<!-- Ventana: detalle de una crianza -->
+<div class="modal ancho" id="modalCrDet" role="dialog" aria-modal="true" aria-labelledby="cdTitulo">
+  <button class="volver" id="cdVolver">← Volver a las crianzas</button>
+  <h2 id="cdTitulo"></h2>
+  <div id="cdSub" style="font-size:.85em;color:var(--tinta-suave);"></div>
+  <div id="cdCuerpo"></div>
+</div>
+
+<!-- Ventana: nueva crianza -->
+<div class="modal" id="modalCrNueva" role="dialog" aria-modal="true" aria-labelledby="cnTitulo">
+  <h2 id="cnTitulo">＋ Nueva crianza</h2>
+  <label>Nombre (ej: Galpón 2 — Crianza 14)</label>
+  <input id="cnNombre" maxlength="40">
+  <label>¿Qué silos alimentan este galpón?</label>
+  <div id="cnSilos" style="font-size:.95em; line-height:2;"></div>
+  <div class="campo-error" id="cnSilosError"></div>
+  <label>Fecha de entrada de los pollitos</label>
+  <input id="cnInicio" type="date">
+  <div class="campo-error" id="cnInicioError"></div>
+  <label>Pollitos entrados (cantidad)</label>
+  <input id="cnAves" type="number" min="0" placeholder="ej: 20000">
+  <div class="botones">
+    <button class="b-gris" id="cnCancelar">Cancelar</button>
+    <button class="b-ok" id="cnGuardar">Crear</button>
+  </div>
+</div>
+
+<!-- Ventana: anotar pesaje -->
+<div class="modal" id="modalPesaje" role="dialog" aria-modal="true" aria-labelledby="mpTitulo">
+  <h2 id="mpTitulo">⚖️ Anotar pesaje</h2>
+  <div class="nota" style="margin:0;">
+    Pesá una muestra de pollos y anotá el promedio. El último pesaje es el que se usa
+    para el FCR y el FEP.
+  </div>
+  <label>Fecha del pesaje</label>
+  <input id="mpFecha" type="date">
+  <div class="campo-error" id="mpFechaError"></div>
+  <label>Peso promedio por pollo (gramos)</label>
+  <input id="mpPeso" type="number" min="1" placeholder="ej: 2800">
+  <div class="campo-error" id="mpPesoError"></div>
+  <div class="cr-lista-pes" id="mpLista"></div>
+  <div class="botones">
+    <button class="b-gris" id="mpCancelar">Volver</button>
+    <button class="b-ok" id="mpGuardar">Guardar pesaje</button>
+  </div>
+</div>
+
+<!-- Ventana: mortandad -->
+<div class="modal" id="modalMuertas" role="dialog" aria-modal="true" aria-labelledby="mmTitulo">
+  <h2 id="mmTitulo">🪶 Mortandad</h2>
+  <label>Pollos muertos desde el inicio (total acumulado)</label>
+  <input id="mmMuertas" type="number" min="0">
+  <div class="campo-error" id="mmMuertasError"></div>
+  <div class="nota">
+    No hace falta anotarla todos los días: con el total actualizado alcanza para la
+    viabilidad y el FEP.
+  </div>
+  <div class="botones">
+    <button class="b-gris" id="mmCancelar">Cancelar</button>
+    <button class="b-ok" id="mmGuardar">Guardar</button>
+  </div>
+</div>
+
+<!-- Ventana: cerrar crianza -->
+<div class="modal" id="modalCierre" role="dialog" aria-modal="true" aria-labelledby="ccTitulo">
+  <h2 id="ccTitulo">🏁 Cerrar crianza</h2>
+  <label>Fecha de venta / fin de la crianza</label>
+  <input id="ccFin" type="date">
+  <div class="campo-error" id="ccFinError"></div>
+  <label>Pollos muertos en total</label>
+  <input id="ccMuertas" type="number" min="0">
+  <label>Peso promedio final por pollo (gramos)</label>
+  <input id="ccPeso" type="number" min="0" placeholder="(si no lo sabés, dejalo vacío)">
+  <label>Kilos totales vendidos (lo que pesó el camión)</label>
+  <input id="ccKilos" type="number" min="0" placeholder="(opcional, hace más exacto el FCR)">
+  <div class="botones">
+    <button class="b-gris" id="ccCancelar">Cancelar</button>
+    <button class="b-ok" id="ccGuardar">Guardar</button>
+  </div>
+</div>
+
+<!-- Ventana: capacidad de los silos (para pasar de % a kilos) -->
+<div class="modal" id="modalCap" role="dialog" aria-modal="true" aria-labelledby="capTitulo">
+  <h2 id="capTitulo">Capacidad de los silos</h2>
+  <div class="nota" style="margin:0 0 4px;">
+    Para pasar el "%" a kilos hay que saber cuántos kilos entran en cada silo lleno.
+    Lo ves en la página local de la granja: los kg que muestra el silo dividido el %
+    (ej: 7.000 kg al 50% → 14.000 kg). Se carga una sola vez.
+  </div>
+  <div id="capCampos"></div>
+  <div class="campo-error" id="capCamposError"></div>
+  <div class="botones">
+    <button class="b-gris" id="capCancelar">Cancelar</button>
+    <button class="b-ok" id="capGuardar">Guardar</button>
+  </div>
+</div>
+
+<!-- Ventana: confirmar una acción destructiva -->
+<div class="modal" id="modalConfirmar" role="dialog" aria-modal="true" aria-labelledby="cfTitulo" aria-describedby="cfMensaje">
+  <h2 id="cfTitulo">¿Confirmar?</h2>
+  <p id="cfMensaje"></p>
+  <div class="botones">
+    <button class="b-gris" id="cfCancelar">Cancelar</button>
+    <button class="b-rojo" id="cfConfirmar">Borrar</button>
+  </div>
+</div>
+
+<!-- Tarjeta de detalle de un silo -->
+<div class="fondo" id="fondoDet"></div>
+<div id="tarjetaDet" role="dialog" aria-modal="true" aria-labelledby="detNombre">
+  <div class="dt-handle" id="dtHandle" aria-hidden="true"></div>
+  <button id="btnCerrar" aria-label="Cerrar el detalle">✕</button>
+  <h2 id="detNombre">Silo</h2>
+  <div id="detGranja"></div>
+  <div class="det-panel">
+    <svg viewBox="0 0 200 300" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <clipPath id="cpDet">
+          <path d="M100 12 L172 62 L172 198 L116 246 L84 246 L28 198 L28 62 Z"/>
+        </clipPath>
+      </defs>
+      <rect x="20" y="292" width="160" height="4" rx="2" fill="#c8c8c8"/>
+      <line x1="34" y1="196" x2="22" y2="290" stroke="#999" stroke-width="6" stroke-linecap="round"/>
+      <line x1="166" y1="196" x2="178" y2="290" stroke="#999" stroke-width="6" stroke-linecap="round"/>
+      <rect id="detNivel" x="20" y="246" width="160" height="0" fill="#3fae4c" clip-path="url(#cpDet)"/>
+      <path d="M100 12 L172 62 L172 198 L116 246 L84 246 L28 198 L28 62 Z"
+            fill="none" stroke="#555" stroke-width="4" stroke-linejoin="round"/>
+      <line x1="28" y1="62" x2="172" y2="62" stroke="#555" stroke-width="2"/>
+      <line x1="28" y1="198" x2="172" y2="198" stroke="#555" stroke-width="2"/>
+      <rect x="88" y="246" width="24" height="12" fill="#777" rx="2"/>
+      <text id="detPctSilo" x="100" y="140" text-anchor="middle" font-size="30" font-weight="bold" fill="#fff" stroke="#00000055" stroke-width="0.6">--%</text>
+    </svg>
+    <div class="det-datos">
+      <div class="pct" id="detPct">--%</div>
+      <div class="detalle" id="detInfo"></div>
+    </div>
+  </div>
+  <h3>📈 Últimos 7 días (% de llenado)</h3>
+  <canvas id="detGrafica" width="660" height="180" role="img" aria-label="Evolución del nivel del silo en los últimos 7 días"></canvas>
+  <div class="sinhist" id="detSinHist"></div>
+</div>
+
+<script>
+// ------------------------------------------------------------
+// GUARDADO EN EL NAVEGADOR (sin servidores)
+// ------------------------------------------------------------
+function normalizarGranjas(lista){
+  // Completa lo que le falte a una lista guardada por una versión vieja del panel
+  if (!Array.isArray(lista)) return [];
+  for (var i = 0; i < lista.length; i++){
+    if (!lista[i].cap) lista[i].cap = {};             // capacidad en kg por silo
+    if (!lista[i].crianzas) lista[i].crianzas = [];   // crianzas del galpón
+  }
+  return lista;
+}
+function leerGranjas(){
+  try { return normalizarGranjas(JSON.parse(localStorage.getItem('silo_granjas')) || []); }
+  catch(e){ return []; }
+}
+function guardarGranjas(g){ localStorage.setItem('silo_granjas', JSON.stringify(g)); }
+function leerRol(){ return localStorage.getItem('silo_rol') || ''; }
+
+var granjas = leerGranjas();      // [{n:nombre, c:canal, k:clave}]
+var datos = [];                   // lo último que llegó de cada granja
+var editando = -1;                // índice de granja en edición (-1 = nueva)
+var detalleAbierto = null;        // {gi, f} silo abierto en la tarjeta
+var posTarjeta = null;
+var granjaYaMostrada = [];        // true una vez que esa granja mostró sus silos por primera vez (para no repetir la animación de entrada en cada refresco)
+
+// ---- Arrastrar la tarjeta de detalle para cerrarla (como una hoja de iOS) ----
+var tarjetaLista = false;         // true recién cuando terminó de abrirse: ahí se puede empezar a arrastrar
+var arrastrando = false;
+var arrastrePunteroId = null;
+var arrastreHist = [];            // [{y,t}] últimas posiciones del dedo, para calcular la velocidad al soltar
+var arrastreY = 0;                // desplazamiento actual del arrastre (px hacia abajo desde la posición abierta)
+var resorteActivo = null;         // cancela el resorte (rebote/cierre) en curso, si hay uno
+
+function v(id){ return document.getElementById(id); }
+function esc(t){ return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'); }
+function colorNivel(p){
+  var r = getComputedStyle(document.documentElement);
+  if (p < 20) return r.getPropertyValue('--rojo');
+  if (p < 40) return r.getPropertyValue('--amarillo');
+  return r.getPropertyValue('--verde');
+}
+function estadoFCR(x){          // FCR: más bajo es mejor
+  if (x <= FCR_BUENO) return { nivel: 'bien', texto: 'Bueno' };
+  if (x <= FCR_REGULAR) return { nivel: 'regular', texto: 'Regular' };
+  return { nivel: 'mal', texto: 'Alto' };
+}
+function estadoFEP(x){          // FEP: más alto es mejor
+  if (x >= FEP_BUENO) return { nivel: 'bien', texto: 'Bueno' };
+  if (x >= FEP_REGULAR) return { nivel: 'regular', texto: 'Regular' };
+  return { nivel: 'mal', texto: 'Bajo' };
+}
+function textoHace(ms){
+  var s = Math.max(0, Math.round(ms/1000));
+  if (s < 90) return 'hace ' + s + ' s';
+  if (s < 5400) return 'hace ' + Math.round(s/60) + ' min';
+  if (s < 172800) return 'hace ' + Math.round(s/3600) + ' h';
+  return 'hace ' + Math.round(s/86400) + ' días';
+}
+
+// ------------------------------------------------------------
+// DIBUJO DEL SILO (misma silueta que la página de la granja)
+// ------------------------------------------------------------
+var PERFIL_SILO = 'M100 12 L172 62 L172 198 L116 246 L84 246 L28 198 L28 62 Z';
+
+function svgSilo(pct, clipId){
+  var conDato = (pct !== null && !isNaN(pct));
+  var s = '<svg viewBox="0 0 200 300" xmlns="http://www.w3.org/2000/svg">';
+  s += '<line x1="34" y1="196" x2="22" y2="290" stroke="#999" stroke-width="6" stroke-linecap="round"/>';
+  s += '<line x1="166" y1="196" x2="178" y2="290" stroke="#999" stroke-width="6" stroke-linecap="round"/>';
+  if (conDato){
+    var y = 246 - (pct/100)*(246-40);
+    s += '<defs><clipPath id="' + clipId + '"><path d="' + PERFIL_SILO + '"/></clipPath></defs>';
+    s += '<rect x="20" y="' + y + '" width="160" height="' + (292-y) + '" fill="' + colorNivel(pct) +
+         '" clip-path="url(#' + clipId + ')"/>';
+  }
+  s += '<path d="' + PERFIL_SILO + '" fill="none" stroke="#555" stroke-width="5" stroke-linejoin="round"' +
+       (conDato ? '' : ' stroke-dasharray="10 8"') + '/>';
+  s += '<line x1="28" y1="62" x2="172" y2="62" stroke="#555" stroke-width="2"/>';
+  s += '<line x1="28" y1="198" x2="172" y2="198" stroke="#555" stroke-width="2"/>';
+  s += '<rect x="88" y="246" width="24" height="12" fill="#777" rx="2"/>';
+  s += '<text x="100" y="145" text-anchor="middle" font-size="44" font-weight="bold" fill="' +
+       (conDato ? '#fff' : '#aaa') + '" stroke="#00000055" stroke-width="0.7">' +
+       (conDato ? Math.round(pct) + '%' : '?') + '</text>';
+  s += '</svg>';
+  return s;
+}
+
+// ------------------------------------------------------------
+// PANTALLAS
+// ------------------------------------------------------------
+function textosSegunRol(){
+  var rol = leerRol();
+  v('titulo').textContent = rol === 'integrador' ? '🏢 Granjas integradas' : '🌾 Mis silos';
+}
+
+// ------------------------------------------------------------
+// RESUMEN CRUZADO (rol integrador): qué silo de qué granja
+// necesita atención primero, sin abrir tarjeta por tarjeta.
+// ------------------------------------------------------------
+function filasResumenIntegrador(){
+  var filas = [];
+  for (var gi = 0; gi < granjas.length; gi++){
+    var d = datos[gi];
+    if (!d || !d.silos) continue;
+    for (var f = 0; f < d.silos.length; f++){
+      var s = d.silos[f];
+      if (s.pct === null) continue;
+      filas.push({ gi:gi, f:f, granja: granjas[gi].n || ('Granja ' + (gi+1)), nombre: s.nombre, pct: s.pct });
+    }
+  }
+  filas.sort(function(a, b){ return a.pct - b.pct; });
+  return filas;
+}
+
+function resumenIntegradorHTML(){
+  if (leerRol() !== 'integrador' || granjas.length < 2) return '';
+  var filas = filasResumenIntegrador();
+  if (!filas.length) return '';
+  var bajos = 0, medios = 0;
+  for (var i = 0; i < filas.length; i++){
+    if (filas[i].pct < 20) bajos++;
+    else if (filas[i].pct < 40) medios++;
+  }
+  var h = '<div class="granja"><div class="g-cab">';
+  h += '<span class="g-nom">📊 Silos que necesitan atención</span>';
+  h += '<span class="ri-cta">' + bajos + ' bajo 20% · ' + medios + ' entre 20–40%</span>';
+  h += '</div>';
+  if (!bajos && !medios){
+    h += '<div class="ri-ok">✅ Todos los silos de tus granjas están por encima del 40%.</div>';
+  } else {
+    h += '<div class="ri-lista">';
+    for (var j = 0; j < filas.length && j < 6; j++){
+      var r = filas[j];
+      if (r.pct >= 40) break;   // ordenado ascendente: de acá en más ya está todo sano
+      h += '<button class="ri-fila" data-ri-gi="' + r.gi + '" data-ri-f="' + r.f + '">' +
+           '<span class="ri-punto" style="background:' + colorNivel(r.pct) + '"></span>' +
+           '<span class="ri-nom">' + esc(r.granja) + ' — ' + esc(r.nombre) + '</span>' +
+           '<span class="ri-pct">' + Math.round(r.pct) + '%</span></button>';
+    }
+    h += '</div>';
+  }
+  h += '</div>';
+  return h;
+}
+
+function pintar(){
+  var conRol = !!leerRol();
+  v('pantallaRol').style.display = conRol ? 'none' : 'block';
+  v('btnAgregar').style.display = conRol ? '' : 'none';
+  v('lista').style.display = conRol ? '' : 'none';
+  v('pie').style.display = (conRol && granjas.length) ? '' : 'none';
+  v('vacio').style.display = (conRol && !granjas.length) ? 'block' : 'none';
+  if (!conRol) return;
+  textosSegunRol();
+
+  var html = resumenIntegradorHTML();
+  for (var i = 0; i < granjas.length; i++){
+    var g = granjas[i], d = datos[i];
+    html += '<div class="granja"><div class="g-cab">';
+    html += '<span class="g-nom">' + esc(g.n || ('Granja ' + (i+1))) + '</span>';
+    html += '<span class="g-der"><span id="gv' + i + '"></span>' +
+            '<button data-crianzas="' + i + '" title="Crianzas: consumo, FCR y FEP">📊</button>' +
+            '<button data-editar="' + i + '" title="Editar granja">✏️</button></span>';
+    var esPrimeraVez = !!(d && d.silos && !granjaYaMostrada[i]);
+    if (esPrimeraVez) granjaYaMostrada[i] = true;
+    html += '</div><div class="g-silos' + (esPrimeraVez ? ' entra' : '') + '" id="gs' + i + '">';
+    if (d && d.silos){
+      var viejo = d.visto && (Date.now() - d.visto > 3600000);
+      for (var f = 0; f < d.silos.length; f++){
+        var s = d.silos[f];
+        var rotulo = esc(s.nombre) + ': ' + (s.pct !== null ? Math.round(s.pct) + ' por ciento' : 'sin datos') +
+                     (viejo ? ' (datos viejos)' : '');
+        html += '<div class="msilo' + (viejo ? ' viejo' : '') + '" role="button" tabindex="0" aria-label="' + rotulo +
+                '" data-gi="' + i + '" data-f="' + f + '"' +
+                (viejo ? ' title="No manda datos hace rato: revisá el puente de esta granja."' : '') + '>' +
+                svgSilo(s.pct, 'cg' + i + 'f' + f) +
+                '<div class="m-nom">' + esc(s.nombre) + '</div></div>';
+      }
+      if (!d.silos.length) html += '<div class="g-err" style="display:block;">El canal no tiene silos cargados todavía.</div>';
+    } else if (!d || !d.err){
+      html += '<div class="skel-silo"></div><div class="skel-silo"></div>' +
+              '<span class="sr-solo">Cargando los silos de la granja…</span>';
+    }
+    html += '</div>';
+    html += '<div class="g-err" id="ge' + i + '"></div>';
+    html += '<div class="g-aviso" id="ga' + i + '"></div>';
+    html += '</div>';
+  }
+  v('lista').innerHTML = html;
+
+  // Estados por granja (visto / error / aviso de silencio)
+  for (var j = 0; j < granjas.length; j++){
+    var dd = datos[j];
+    if (!dd) continue;
+    if (dd.err){
+      var e = v('ge' + j); e.textContent = dd.err; e.style.display = 'block';
+    } else if (dd.visto){
+      v('gv' + j).textContent = textoHace(Date.now() - dd.visto);
+      if (Date.now() - dd.visto > 3600000){
+        var a = v('ga' + j);
+        a.textContent = '⚠️ La granja no manda datos ' + textoHace(Date.now() - dd.visto) + '. ¿Está el puente con internet?';
+        a.style.display = 'block';
+      }
+    }
+  }
+}
+
+// ------------------------------------------------------------
+// DATOS DESDE THINGSPEAK
+// ------------------------------------------------------------
+function urlCanal(g, extra){
+  return 'https://api.thingspeak.com/channels/' + encodeURIComponent(g.c) + '/feeds.json?' +
+         (g.k ? 'api_key=' + encodeURIComponent(g.k) + '&' : '') + extra;
+}
+
+function refrescarGranja(i){
+  var g = granjas[i];
+  fetch(urlCanal(g, 'results=1')).then(function(r){
+    if (!r.ok) throw new Error('http');
+    return r.json();
+  }).then(function(j){
+    if (j === -1 || j === '-1') throw new Error('clave');
+    var silos = [];
+    var feed = (j.feeds && j.feeds.length) ? j.feeds[0] : null;
+    for (var n = 1; n <= 8; n++){
+      var etiqueta = j.channel ? j.channel['field' + n] : null;
+      if (!etiqueta) continue;   // ese field no está habilitado en el canal
+      var nombre = /^Field \d$/.test(etiqueta) ? 'Silo ' + n : etiqueta;
+      var val = feed ? parseFloat(feed['field' + n]) : NaN;
+      silos.push({ f:n, nombre:nombre, pct: isNaN(val) ? null : Math.max(0, Math.min(100, val)) });
+    }
+    datos[i] = { silos:silos, visto: feed ? new Date(feed.created_at).getTime() : 0, err:'' };
+    pintar();
+  }).catch(function(e){
+    datos[i] = { err: (e && e.message === 'clave')
+      ? 'No se pudo leer el canal: revisá el número de canal y la clave de lectura.'
+      : 'No se pudo conectar con ThingSpeak. ¿Hay internet?' };
+    pintar();
+  });
+}
+
+function refrescarTodas(){
+  for (var i = 0; i < granjas.length; i++) refrescarGranja(i);
+}
+
+// ------------------------------------------------------------
+// TARJETA DE DETALLE (crece desde el silo tocado)
+// ------------------------------------------------------------
+function abrirDetalle(gi, f, el){
+  var d = datos[gi];
+  if (!d || !d.silos || !d.silos[f]) return;
+  var s = d.silos[f], g = granjas[gi];
+  detalleAbierto = { gi:gi, f:f };
+  tarjetaLista = false;
+  arrastrando = false;
+  arrastreY = 0;
+  if (resorteActivo){ resorteActivo(); resorteActivo = null; }
+
+  v('detNombre').textContent = s.nombre;
+  v('detGranja').textContent = (g.n || 'Granja') + (d.visto ? ' · actualizado ' + textoHace(Date.now() - d.visto) : '');
+  var niv = v('detNivel');
+  if (s.pct !== null){
+    var y = 246 - (s.pct/100)*(246-40);
+    niv.setAttribute('y', y);
+    niv.setAttribute('height', 292 - y);
+    niv.setAttribute('fill', colorNivel(s.pct));
+    v('detPctSilo').setAttribute('fill', '#fff');
+    v('detPctSilo').textContent = Math.round(s.pct) + '%';
+    v('detPct').textContent = Math.round(s.pct) + '%';
+    v('detInfo').innerHTML = 'Los kilos y el detalle fino se ven en la página local de la granja.';
+  } else {
+    niv.setAttribute('height', 0);
+    v('detPctSilo').setAttribute('fill', '#666');   // sin dato no hay relleno de color: blanco sobre blanco no se ve
+    v('detPctSilo').textContent = '?';
+    v('detPct').textContent = '--%';
+    v('detInfo').innerHTML = 'Este silo todavía no mandó datos.';
+  }
+
+  var t = v('tarjetaDet'), fo = v('fondoDet');
+  var W = Math.min(560, window.innerWidth - 20);
+  var H = Math.min(window.innerHeight - 20, 600);
+  var L = (window.innerWidth - W) / 2;
+  var T = Math.max(10, (window.innerHeight - H) / 2);
+  posTarjeta = { L:L, T:T, W:W, H:H };
+  t.style.width = W + 'px'; t.style.height = H + 'px';
+  t.style.left = L + 'px';  t.style.top = T + 'px';
+  fo.style.display = 'block'; t.style.display = 'block';
+  var r = el.getBoundingClientRect();
+  t.style.transition = 'none';
+  t.style.transform = 'translate(' + (r.left - L) + 'px,' + (r.top - T) + 'px) scale(' +
+                      (r.width / W) + ',' + (r.height / H) + ')';
+  t.style.opacity = '.35';
+  void t.offsetWidth;   // obliga al navegador a "ver" el estado inicial
+  t.style.transition = '';
+  fo.style.opacity = '1';
+  t.style.transform = 'none';
+  t.style.opacity = '1';
+  cargarGrafica(gi, s.f);
+  // Recién se puede agarrar la manija y arrastrar una vez que termina de crecer (340ms, igual que la transición de arriba)
+  setTimeout(function(){ tarjetaLista = true; }, 340);
+}
+
+function cerrarDetalle(){
+  if (!detalleAbierto) return;
+  tarjetaLista = false;
+  if (resorteActivo){ resorteActivo(); resorteActivo = null; }
+  if (arrastrando){
+    arrastrando = false;
+    try { v('dtHandle').releasePointerCapture(arrastrePunteroId); } catch(e){}
+  }
+  var sel = '.msilo[data-gi="' + detalleAbierto.gi + '"][data-f="' + detalleAbierto.f + '"]';
+  detalleAbierto = null;
+  var t = v('tarjetaDet'), fo = v('fondoDet');
+  var el = document.querySelector(sel);
+  fo.style.transition = ''; t.style.transition = 'transform 220ms var(--ease-out), opacity 200ms var(--ease-out)';   // el cierre es más rápido que la apertura
+  fo.style.opacity = '0';
+  if (el && posTarjeta){
+    var r = el.getBoundingClientRect();
+    t.style.transform = 'translate(' + (r.left - posTarjeta.L) + 'px,' + (r.top - posTarjeta.T) +
+                        'px) scale(' + (r.width / posTarjeta.W) + ',' + (r.height / posTarjeta.H) + ')';
+  } else {
+    t.style.transform = 'scale(.9)';
+  }
+  t.style.opacity = '0';
+  setTimeout(ocultarTarjetaDet, 230);
+}
+
+function ocultarTarjetaDet(){
+  var t = v('tarjetaDet'), fo = v('fondoDet');
+  t.style.display = 'none'; fo.style.display = 'none';
+  t.style.transition = 'none'; t.style.transform = 'none'; t.style.opacity = '1';
+  fo.style.transition = 'none'; fo.style.opacity = '0';
+  void t.offsetWidth;
+  t.style.transition = ''; fo.style.transition = '';
+  detalleAbierto = null;
+  arrastreY = 0;
+}
+
+// ---- Arrastrar la tarjeta de detalle para cerrarla (gesto tipo hoja de iOS) ----
+// Física a mano (sin librería: este archivo tiene que seguir andando sin conexión / mandado por WhatsApp).
+function reducedMotion(){
+  try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch(e){ return false; }
+}
+function proyectar(v, decel){         // proyecta dónde terminaría un envión si siguiera frenando solo (misma fórmula que usa iOS para el scroll)
+  decel = decel || .998;
+  return (v / 1000) * decel / (1 - decel);
+}
+function rebote(pasado, dimension, constante){    // resistencia progresiva al tirar más allá del límite (rubber-banding)
+  dimension = dimension || 220; constante = constante || .55;
+  return (pasado * dimension * constante) / (dimension + constante * Math.abs(pasado));
+}
+function animarResorte(desde, velInicial, destino, damping, response, escribir, alTerminar){
+  if (resorteActivo){ resorteActivo(); resorteActivo = null; }
+  if (reducedMotion()){ escribir(destino); if (alTerminar) alTerminar(); return; }
+  var pos = desde, vel = velInicial, ultimo = null, inicio = null, activo = true;
+  var omega = 2 * Math.PI / response, k = omega * omega, c = 2 * damping * omega;
+  resorteActivo = function(){ activo = false; };
+  function paso(t){
+    if (!activo) return;
+    if (ultimo === null){ ultimo = t; inicio = t; }
+    var dt = Math.min(.032, (t - ultimo) / 1000);
+    ultimo = t;
+    var acel = -k * (pos - destino) - c * vel;
+    vel += acel * dt;
+    pos += vel * dt;
+    // tope de seguridad: pase lo que pase (velocidad inicial rara, frames salteados) el resorte SIEMPRE termina,
+    // para que la tarjeta nunca quede invisible pero bloqueando la pantalla
+    var listo = (Math.abs(pos - destino) < .5 && Math.abs(vel) < 30) || (t - inicio > 900);
+    if (listo) pos = destino;
+    escribir(pos);
+    if (listo){ activo = false; resorteActivo = null; if (alTerminar) alTerminar(); return; }
+    requestAnimationFrame(paso);
+  }
+  requestAnimationFrame(paso);
+}
+function escribirArrastre(y){
+  arrastreY = y;
+  var t = v('tarjetaDet'), fo = v('fondoDet');
+  t.style.transform = 'translateY(' + y + 'px)';
+  if (posTarjeta){
+    var dist = Math.max(1, window.innerHeight - posTarjeta.T);
+    fo.style.opacity = String(Math.max(0, 1 - y / dist));
+  }
+}
+var arrastreInicioY = 0;   // punto fijo donde agarró el dedo: NO se toca durante el gesto (si no, se rompe el 1:1)
+function empezarArrastre(e){
+  if (!tarjetaLista || arrastrando) return;    // no se arrastra mientras abre/cierra ni con un segundo dedo
+  arrastrando = true;
+  arrastrePunteroId = e.pointerId;
+  try { v('dtHandle').setPointerCapture(e.pointerId); } catch(err){}
+  if (resorteActivo){ resorteActivo(); resorteActivo = null; }   // agarrar a mitad de un resorte: se interrumpe justo donde está
+  var t = v('tarjetaDet'), fo = v('fondoDet');
+  t.style.transition = 'none'; fo.style.transition = 'none';
+  arrastreInicioY = e.clientY;
+  arrastreHist = [{ y: e.clientY, t: performance.now() }];   // esto es solo para estimar velocidad al soltar, no la referencia del arrastre
+}
+function moverArrastre(e){
+  if (!arrastrando || e.pointerId !== arrastrePunteroId) return;
+  var dy = e.clientY - arrastreInicioY;
+  escribirArrastre(dy < 0 ? rebote(dy) : dy);   // resistencia si tira para arriba: no hay nada más que mostrar ahí
+  arrastreHist.push({ y: e.clientY, t: performance.now() });
+  if (arrastreHist.length > 5) arrastreHist.shift();
+}
+function terminarArrastre(e){
+  if (!arrastrando || e.pointerId !== arrastrePunteroId) return;
+  arrastrando = false;
+  var t = v('tarjetaDet'), fo = v('fondoDet');
+  t.style.transition = ''; fo.style.transition = '';
+  var base = arrastreHist[0], reciente = arrastreHist[arrastreHist.length - 1];
+  var dtS = Math.max(.02, (reciente.t - base.t) / 1000);   // tope mínimo: eventos pegados en el mismo frame no deben inflar la velocidad
+  var vel = (reciente.y - base.y) / dtS;              // px/s, positivo = bajando
+  vel = Math.max(-4000, Math.min(4000, vel));         // ningún flick real llega a esto; evita que un resorte quede "de viaje" para siempre
+  var distanciaAbajo = posTarjeta ? Math.max(1, window.innerHeight - posTarjeta.T) : 400;
+  var proyectado = arrastreY + proyectar(vel);
+  var cierra = arrastreY > 90 || proyectado > distanciaAbajo * .4 || vel > 500;
+  if (cierra){
+    tarjetaLista = false;
+    if (navigator.vibrate) try { navigator.vibrate(10); } catch(e2){}
+    animarResorte(arrastreY, vel, distanciaAbajo + 60, .8, .3, escribirArrastre, ocultarTarjetaDet);
+  } else {
+    animarResorte(arrastreY, vel, 0, .8, .3, escribirArrastre, function(){ tarjetaLista = true; });
+  }
+}
+
+function cargarGrafica(gi, fieldN){
+  var c = v('detGrafica'), m = v('detSinHist');
+  c.style.display = 'none'; m.style.display = 'none';
+  // Promedio por hora de los últimos 7 días (suficiente para la curva)
+  fetch(urlCanal(granjas[gi], 'days=7&average=60')).then(function(r){ return r.json(); })
+  .then(function(j){
+    var pts = [];
+    var ahora = Date.now();
+    var feeds = j.feeds || [];
+    for (var i = 0; i < feeds.length; i++){
+      var val = parseFloat(feeds[i]['field' + fieldN]);
+      if (isNaN(val)) continue;
+      var hace = Math.round((ahora - new Date(feeds[i].created_at).getTime()) / 1000);
+      if (hace < 0 || hace > 7*86400) continue;
+      pts.push([hace, Math.max(0, Math.min(100, val))]);
+    }
+    pts.sort(function(a,b){ return b[0] - a[0]; });   // del más viejo al más nuevo
+    dibujarGrafica(pts);
+  }).catch(function(){
+    m.textContent = 'No se pudo cargar el historial.';
+    m.style.display = 'block';
+  });
+}
+
+function dibujarGrafica(puntos){
+  var c = v('detGrafica'), m = v('detSinHist');
+  var g = c.getContext('2d');
+  var W = c.width, H = c.height;
+  var mL = 34, mR = 8, mT = 10, mB = 22;
+  var dias = 7, seg = dias*86400;
+  g.clearRect(0,0,W,H);
+  if (puntos.length < 2){
+    m.innerHTML = 'Todavía no hay historial de este silo.<br>El puente sube un dato cada 15 minutos.';
+    m.style.display = 'block';
+    c.style.display = 'none';
+    return;
+  }
+  m.style.display = 'none';
+  c.style.display = 'block';
+
+  function X(sAgo){ return mL + (1 - sAgo/seg) * (W-mL-mR); }
+  function Y(p){ return mT + (1 - p/100) * (H-mT-mB); }
+
+  g.strokeStyle = '#e3e3e3'; g.fillStyle = '#666';
+  g.font = '11px sans-serif'; g.textAlign = 'right'; g.lineWidth = 1;
+  [0,25,50,75,100].forEach(function(p){
+    g.beginPath(); g.moveTo(mL, Y(p)); g.lineTo(W-mR, Y(p)); g.stroke();
+    g.fillText(p, mL-5, Y(p)+4);
+  });
+  g.textAlign = 'center';
+  for (var d = 0; d <= dias; d++){
+    var x = X(d*86400);
+    g.beginPath(); g.moveTo(x, mT); g.lineTo(x, H-mB); g.stroke();
+    g.fillText(d === 0 ? 'ahora' : '-'+d+'d', x, H-6);
+  }
+  g.beginPath();
+  puntos.forEach(function(pt,i){ var x=X(pt[0]), y=Y(pt[1]); if(i===0) g.moveTo(x,y); else g.lineTo(x,y); });
+  var linea = new Path2D();
+  puntos.forEach(function(pt,i){ var x=X(pt[0]), y=Y(pt[1]); if(i===0) linea.moveTo(x,y); else linea.lineTo(x,y); });
+  g.lineTo(X(puntos[puntos.length-1][0]), Y(0));
+  g.lineTo(X(puntos[0][0]), Y(0));
+  g.closePath();
+  g.fillStyle = 'rgba(63,174,76,.18)'; g.fill();
+  g.strokeStyle = '#3fae4c'; g.lineWidth = 2; g.stroke(linea);
+}
+
+// ------------------------------------------------------------
+// VENTANA AGREGAR / EDITAR GRANJA
+// ------------------------------------------------------------
+function abrirModalGranja(i){
+  editando = (typeof i === 'number') ? i : -1;
+  v('mgTitulo').textContent = editando >= 0 ? 'Editar granja' : 'Agregar granja';
+  v('mgBorrar').style.display = editando >= 0 ? '' : 'none';
+  v('mgNombre').value = editando >= 0 ? (granjas[editando].n || '') : '';
+  v('mgCanal').value  = editando >= 0 ? granjas[editando].c : '';
+  v('mgClave').value  = editando >= 0 ? (granjas[editando].k || '') : '';
+  mostrarModal('modalGranja');
+}
+var MODALES = ['modalGranja','modalExp','modalCrianzas','modalCrDet','modalCrNueva',
+               'modalPesaje','modalMuertas','modalCierre','modalCap','modalConfirmar'];
+function mostrarModal(id){
+  for (var i = 0; i < MODALES.length; i++){
+    var m = v(MODALES[i]);
+    m.classList.remove('show');
+    m.style.display = 'none';
+  }
+  limpiarErrores(id);
+  var fondo = v('fondoModal');
+  fondo.style.display = 'block';
+  if (!fondo.classList.contains('show')){
+    void fondo.offsetWidth;       // fuerza el reflow para que el fade-in se vea
+    fondo.classList.add('show');
+  }
+  var target = v(id);
+  target.style.display = 'block';
+  void target.offsetWidth;        // idem: para que la ventana entre con scale+fade en vez de aparecer de golpe
+  target.classList.add('show');
+}
+function algunModalAbierto(){
+  for (var i = 0; i < MODALES.length; i++) if (v(MODALES[i]).classList.contains('show')) return true;
+  return false;
+}
+function cerrarModales(){
+  for (var i = 0; i < MODALES.length; i++) v(MODALES[i]).classList.remove('show');
+  // Un setTimeout(0) corre recién cuando termina este evento: si el callback de "confirmar"
+  // abre otra ventana en el mismo tick (ej: borrar crianza -> volver a la lista de crianzas),
+  // ya va a tener la clase "show" puesta y acá abajo no le tocamos el fondo (nada de parpadeo).
+  setTimeout(function(){
+    if (algunModalAbierto()) return;
+    var fondo = v('fondoModal');
+    fondo.classList.remove('show');
+    setTimeout(function(){
+      if (algunModalAbierto()) return;   // por si se abrió algo mientras el fondo se difuminaba
+      for (var i = 0; i < MODALES.length; i++) v(MODALES[i]).style.display = 'none';
+      fondo.style.display = 'none';
+    }, 210);
+  }, 0);
+}
+
+// ------------------------------------------------------------
+// ERRORES EN LÍNEA (reemplaza alert() para validar formularios)
+// ------------------------------------------------------------
+function limpiarErrores(id){
+  var m = v(id);
+  var errs = m.querySelectorAll('.campo-error');
+  for (var i = 0; i < errs.length; i++){ errs[i].textContent = ''; errs[i].classList.remove('on'); }
+  var inv = m.querySelectorAll('.invalido');
+  for (var i = 0; i < inv.length; i++) inv[i].classList.remove('invalido');
+}
+function marcarError(inputId, mensaje){
+  var inp = v(inputId);
+  if (inp) inp.classList.add('invalido');
+  var err = v(inputId + 'Error');
+  if (err){ err.textContent = mensaje; err.classList.add('on'); }
+}
+function limpiarErrorCampo(inputId){
+  var inp = v(inputId);
+  if (inp) inp.classList.remove('invalido');
+  var err = v(inputId + 'Error');
+  if (err){ err.textContent = ''; err.classList.remove('on'); }
+}
+
+// ------------------------------------------------------------
+// CONFIRMACIÓN EN LÍNEA (reemplaza confirm() para borrar algo)
+// ------------------------------------------------------------
+var cfCallback = null, cfVolver = null;
+function confirmarAccion(mensaje, textoBoton, cb, volver){
+  v('cfMensaje').textContent = mensaje;
+  v('cfConfirmar').textContent = textoBoton || 'Borrar';
+  cfCallback = cb;
+  cfVolver = volver || null;
+  mostrarModal('modalConfirmar');
+}
+v('cfCancelar').addEventListener('click', function(){
+  var volver = cfVolver; cfCallback = null; cfVolver = null;
+  if (volver) volver(); else cerrarModales();
+});
+v('cfConfirmar').addEventListener('click', function(){
+  var cb = cfCallback; cfCallback = null; cfVolver = null;
+  cerrarModales();
+  if (cb) cb();
+});
+
+v('btnAgregar').addEventListener('click', function(){ abrirModalGranja(); });
+v('mgCancelar').addEventListener('click', cerrarModales);
+v('fondoModal').addEventListener('click', cerrarModales);
+v('mgCanal').addEventListener('input', function(){ limpiarErrorCampo('mgCanal'); });
+
+v('mgGuardar').addEventListener('click', function(){
+  var c = parseInt(v('mgCanal').value, 10);
+  if (!c || c < 1){ marcarError('mgCanal', 'Falta el número de canal de ThingSpeak.'); return; }
+  var g = { n: v('mgNombre').value.trim(), c: c, k: v('mgClave').value.trim(), cap:{}, crianzas:[] };
+  if (editando >= 0){
+    // conservar las crianzas y capacidades ya cargadas de esta granja
+    g.cap = granjas[editando].cap || {};
+    g.crianzas = granjas[editando].crianzas || [];
+    granjas[editando] = g;
+  } else granjas.push(g);
+  guardarGranjas(granjas);
+  datos = [];
+  cerrarModales();
+  pintar();
+  refrescarTodas();
+});
+
+v('mgBorrar').addEventListener('click', function(){
+  if (editando < 0) return;
+  var i = editando;
+  confirmarAccion(
+    '¿Borrar esta granja de la lista? (No borra nada en la granja, solo acá.)',
+    'Borrar granja',
+    function(){
+      granjas.splice(i, 1);
+      guardarGranjas(granjas);
+      datos = [];
+      pintar();
+      refrescarTodas();
+    },
+    function(){ mostrarModal('modalGranja'); }
+  );
+});
+
+// ------------------------------------------------------------
+// EXPORTAR / IMPORTAR (pasar la lista a otro aparato)
+// ------------------------------------------------------------
+v('lnkExportar').addEventListener('click', function(e){
+  e.preventDefault();
+  v('expTexto').value = JSON.stringify(granjas);
+  mostrarModal('modalExp');
+});
+v('expCerrar').addEventListener('click', cerrarModales);
+v('expTexto').addEventListener('input', function(){ limpiarErrorCampo('expTexto'); });
+v('expImportar').addEventListener('click', function(){
+  try {
+    var nuevas = JSON.parse(v('expTexto').value);
+    if (!Array.isArray(nuevas)) throw new Error();
+    granjas = normalizarGranjas(nuevas);
+    guardarGranjas(granjas);
+    datos = [];
+    cerrarModales();
+    pintar();
+    refrescarTodas();
+  } catch(err){
+    marcarError('expTexto', 'Ese texto no parece una lista de granjas exportada desde esta página.');
+  }
+});
+
+v('lnkRol').addEventListener('click', function(e){
+  e.preventDefault();
+  localStorage.removeItem('silo_rol');
+  pintar();
+});
+
+// ------------------------------------------------------------
+// CRIANZAS: consumo por galpón, FCR y FEP
+// ------------------------------------------------------------
+// Cómo se calcula el consumo: el % que sube cada silo a ThingSpeak
+// es proporcional al VOLUMEN (así lo calcula el nodo), entonces
+// kilos = % x capacidad / 100. Recorriendo el historial:
+//   - una SUBIDA grande de nivel = entró un camión (recarga)
+//   - lo demás que baja = alimento que comieron los pollos
+var UMBRAL_RECARGA_PCT = 3;    // subida >= 3% de la capacidad entre lecturas = recarga
+var DIAS_MAX_CONSULTA  = 92;   // tope de días a pedirle a ThingSpeak de una vez
+// Rangos para el semáforo de FCR/FEP: valores típicos de pollo parrillero.
+// Cambialos acá por los que te pase tu integrador o veterinario si son distintos.
+var FCR_BUENO = 1.70, FCR_REGULAR = 1.90;   // FCR: más bajo es mejor
+var FEP_BUENO = 400,  FEP_REGULAR = 350;    // FEP: más alto es mejor
+var consumoCache = {};         // resultados ya calculados (10 min de validez)
+var crGi = -1;                 // granja cuyas crianzas están abiertas
+var crId = null;               // crianza abierta en detalle
+
+function fechaStr(d){          // Date -> 'AAAA-MM-DD' en hora local
+  var m = d.getMonth() + 1, dd = d.getDate();
+  return d.getFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (dd < 10 ? '0' : '') + dd;
+}
+function hoyStr(){ return fechaStr(new Date()); }
+function fechaBonita(s){ if (!s) return ''; var p = s.split('-'); return p[2] + '/' + p[1] + '/' + p[0]; }
+function diasEntre(a, b){
+  return Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
+}
+function fmtKg(x){ return Math.round(x).toLocaleString('es-AR'); }
+function red1(x){ return Math.round(x * 10) / 10; }
+function red3(x){ return Math.round(x * 1000) / 1000; }
+function tzNavegador(){
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Etc/UTC'; }
+  catch(e){ return 'Etc/UTC'; }
+}
+function crianzaPorId(g, id){
+  for (var i = 0; i < g.crianzas.length; i++) if (g.crianzas[i].id === id) return g.crianzas[i];
+  return null;
+}
+function crianzaActual(){
+  return (crGi >= 0 && crId !== null && granjas[crGi]) ? crianzaPorId(granjas[crGi], crId) : null;
+}
+function capacidadesListas(gi, cr){
+  var g = granjas[gi];
+  for (var i = 0; i < cr.silos.length; i++) if (!(g.cap && g.cap[cr.silos[i]] > 0)) return false;
+  return true;
+}
+function nombresSilos(gi, silos){
+  var d = datos[gi], out = [];
+  for (var i = 0; i < silos.length; i++){
+    var nom = 'Silo ' + silos[i];
+    if (d && d.silos) for (var j = 0; j < d.silos.length; j++)
+      if (d.silos[j].f === silos[i]) nom = d.silos[j].nombre;
+    out.push(nom);
+  }
+  return out.join(', ');
+}
+
+// ---- Lectura del historial y cálculo ----
+function calcularConsumo(gi, cr, cb){
+  var g = granjas[gi];
+  var clave = g.c + '|' + cr.id + '|' + (cr.fin || 'abierta');
+  var enCache = consumoCache[clave];
+  if (enCache && Date.now() - enCache.t < 600000){ cb(enCache.res); return; }
+
+  var finEf = cr.fin || hoyStr();
+  var avisos = [];
+  if (diasEntre(cr.inicio, finEf) > DIAS_MAX_CONSULTA){
+    finEf = fechaStr(new Date(new Date(cr.inicio + 'T12:00:00').getTime() + DIAS_MAX_CONSULTA * 86400000));
+    avisos.push('La crianza es muy larga: se analizan solo los primeros ' + DIAS_MAX_CONSULTA + ' días. ¿Quedó sin cerrar?');
+  }
+  var extra = 'start=' + encodeURIComponent(cr.inicio + ' 00:00:00') +
+              '&end=' + encodeURIComponent(finEf + ' 23:59:59') +
+              '&average=60&timezone=' + encodeURIComponent(tzNavegador());
+  fetch(urlCanal(g, extra)).then(function(r){
+    if (!r.ok) throw new Error('http');
+    return r.json();
+  }).then(function(j){
+    if (j === -1 || j === '-1') throw new Error('clave');
+    var res = procesarConsumo(g, cr, (j && j.feeds) || [], cr.inicio, finEf);
+    res.avisos = avisos.concat(res.avisos);
+    consumoCache[clave] = { t: Date.now(), res: res };
+    cb(res);
+  }).catch(function(e){
+    cb({ err: (e && e.message === 'clave')
+      ? 'ThingSpeak rechazó la clave de lectura de esta granja.'
+      : 'No se pudo leer el historial de ThingSpeak. ¿Hay internet?' });
+  });
+}
+
+function procesarConsumo(g, cr, feeds, desde, hasta){
+  var porDia = {};        // 'AAAA-MM-DD' -> {porSilo, recargas, pctFin, muestras}
+  var recargas = [];      // [{fecha, f, kg}]
+  var avisos = [];
+  var conDatos = false;
+
+  function dia(fecha){
+    if (!porDia[fecha]) porDia[fecha] = { porSilo:{}, recargas:0, pctFin:{}, muestras:0 };
+    return porDia[fecha];
+  }
+
+  for (var si = 0; si < cr.silos.length; si++){
+    var f = cr.silos[si];
+    var cap = (g.cap && g.cap[f]) || 0;
+    if (!(cap > 0)) continue;                    // no debería pasar: se pide antes de calcular
+    var umbralKg = cap * UMBRAL_RECARGA_PCT / 100;
+    var prevKg = null, ultRecarga = null;
+    for (var i = 0; i < feeds.length; i++){
+      var val = parseFloat(feeds[i]['field' + f]);
+      if (isNaN(val)) continue;
+      var cuando = new Date(feeds[i].created_at).getTime();
+      var fecha = fechaStr(new Date(cuando));
+      if (fecha < desde || fecha > hasta) continue;
+      var kg = Math.max(0, Math.min(100, val)) / 100 * cap;
+      var d = dia(fecha);
+      d.pctFin[f] = red1(val);
+      d.muestras++;
+      conDatos = true;
+      if (prevKg !== null){
+        var dif = kg - prevKg;
+        if (dif >= umbralKg){                    // subió mucho: entró alimento
+          if (ultRecarga && cuando - ultRecarga.t <= 7200000){
+            ultRecarga.kg += dif;                // misma recarga partida en dos lecturas
+            ultRecarga.t = cuando;
+          } else {
+            ultRecarga = { fecha: fecha, f: f, kg: dif, t: cuando };
+            recargas.push(ultRecarga);
+          }
+          d.recargas += dif;
+        } else {                                 // bajó (o ruido chico): consumo
+          d.porSilo[f] = (d.porSilo[f] || 0) - dif;
+        }
+      }
+      prevKg = kg;
+    }
+  }
+
+  // Lista corrida de días (del inicio al fin), aunque falten datos en el medio
+  var dias = [], totalKg = 0, totalPorSilo = {}, diasNegativos = 0;
+  var d0 = new Date(desde + 'T12:00:00');
+  var nDias = diasEntre(desde, hasta);
+  for (var n = 0; n <= nDias; n++){
+    var fe = fechaStr(new Date(d0.getTime() + n * 86400000));
+    var pd = porDia[fe];
+    var tot = 0;
+    if (pd) for (var k in pd.porSilo){
+      var vs = Math.max(0, pd.porSilo[k]);
+      tot += vs;
+      totalPorSilo[k] = (totalPorSilo[k] || 0) + vs;
+      if (pd.porSilo[k] < -5) diasNegativos++;   // más de 5 kg "para arriba" en un día ya no es ruido
+    }
+    totalKg += tot;
+    dias.push({ fecha: fe, ndia: n + 1, kg: tot, conDato: !!(pd && pd.muestras),
+                porSilo: pd ? pd.porSilo : {}, recargas: pd ? pd.recargas : 0,
+                pctFin: pd ? pd.pctFin : {} });
+  }
+  if (!conDatos) avisos.push('ThingSpeak no tiene datos de ese período. ¿El puente ya subía datos en esas fechas?');
+  else if (diasNegativos > 3) avisos.push('Hay días donde el nivel "sube solo" de a poco: puede que la capacidad en kg cargada no sea la real.');
+
+  var totalRecargas = 0;
+  for (var r = 0; r < recargas.length; r++) totalRecargas += recargas[r].kg;
+
+  return { dias: dias, recargas: recargas, totalKg: totalKg, totalRecargas: totalRecargas,
+           totalPorSilo: totalPorSilo, avisos: avisos };
+}
+
+// ---- FCR y FEP ----
+// FCR = kg de alimento por kg de pollo producido (más bajo = mejor)
+// FEP = (viabilidad% x peso promedio kg) / (edad en días x FCR) x 100
+function estadisticasCrianza(cr, totalKg){
+  var finEf = cr.fin || hoyStr();
+  var edad = Math.max(1, diasEntre(cr.inicio, finEf));
+  var aves = cr.aves || 0;
+  var muertas = cr.muertas || 0;
+  var vivas = Math.max(0, aves - muertas);
+  var viab = aves > 0 ? (vivas / aves * 100) : null;
+  var pes = (cr.pesajes && cr.pesajes.length) ? cr.pesajes[cr.pesajes.length - 1] : null;
+  var pesoKg = null;
+  if (cr.kilosVendidos > 0 && vivas > 0) pesoKg = cr.kilosVendidos / vivas;
+  else if (pes) pesoKg = pes.g / 1000;
+  var kgProd = (cr.kilosVendidos > 0) ? cr.kilosVendidos : ((pesoKg > 0 && vivas > 0) ? pesoKg * vivas : null);
+  var fcr = (kgProd > 0 && totalKg > 0) ? totalKg / kgProd : null;
+  var fep = (viab !== null && pesoKg > 0 && fcr > 0) ? (viab * pesoKg) / (edad * fcr) * 100 : null;
+  return { edad: edad, vivas: vivas, viab: viab, pesoKg: pesoKg, kgProd: kgProd, fcr: fcr, fep: fep,
+           porAve: (vivas > 0 && totalKg > 0) ? totalKg / vivas : null };
+}
+
+// ---- Pantalla: lista de crianzas de una granja ----
+function abrirCrianzas(gi){
+  crGi = gi; crId = null;
+  v('mcTitulo').textContent = '📊 Crianzas — ' + (granjas[gi].n || 'Granja ' + (gi + 1));
+  pintarListaCrianzas();
+  mostrarModal('modalCrianzas');
+}
+
+function pintarListaCrianzas(){
+  var g = granjas[crGi];
+  var lista = g.crianzas.slice().sort(function(a, b){
+    if (!a.fin !== !b.fin) return a.fin ? 1 : -1;                  // en curso primero
+    return (b.inicio || '').localeCompare(a.inicio || '');
+  });
+  var html = '';
+  for (var i = 0; i < lista.length; i++){
+    var cr = lista[i];
+    html += '<div class="cr-item" data-cr="' + cr.id + '"><div class="cr-cab">' +
+            '<span class="cr-nom">' + esc(cr.nombre) + '</span>' +
+            '<span class="cr-est' + (cr.fin ? ' cerrada' : '') + '">' +
+            (cr.fin ? '✅ cerrada' : '🐣 en curso · día ' + Math.max(1, diasEntre(cr.inicio, hoyStr()))) +
+            '</span></div>' +
+            '<div class="cr-sub">' + fechaBonita(cr.inicio) + (cr.fin ? ' → ' + fechaBonita(cr.fin) : '') +
+            ' · ' + esc(nombresSilos(crGi, cr.silos)) + '</div>' +
+            '<div class="cr-res" id="crres' + cr.id + '">⏳ calculando consumo…</div></div>';
+  }
+  if (!lista.length){
+    html = '<div class="vacio" style="padding:18px;">Todavía no hay crianzas cargadas.<br>' +
+           'Tocá <b>＋ Nueva crianza</b> y poné la fecha en que entraron los pollitos.</div>';
+  }
+  v('mcLista').innerHTML = html;
+  for (var j = 0; j < lista.length; j++) resumenConsumo(crGi, lista[j]);
+}
+
+function resumenConsumo(gi, cr){
+  var el0 = v('crres' + cr.id);
+  if (!capacidadesListas(gi, cr)){
+    if (el0) el0.innerHTML = '⚠️ Falta la capacidad en kg de un silo: tocá la crianza para cargarla.';
+    return;
+  }
+  calcularConsumo(gi, cr, function(res){
+    var el = v('crres' + cr.id);
+    if (!el) return;
+    if (res.err){ el.textContent = '⚠️ ' + res.err; return; }
+    var st = estadisticasCrianza(cr, res.totalKg);
+    var t = '🌽 ' + fmtKg(res.totalKg) + ' kg consumidos';
+    if (st.fcr) t += ' · FCR ' + st.fcr.toFixed(2);
+    if (st.fep) t += ' · FEP ' + Math.round(st.fep);
+    el.textContent = t;
+  });
+}
+
+// ---- Pantalla: detalle de una crianza ----
+function abrirCrDet(id){
+  var g = granjas[crGi];
+  var cr = g ? crianzaPorId(g, id) : null;
+  if (!cr) return;
+  crId = id;
+  if (!capacidadesListas(crGi, cr)){ abrirModalCap(cr); return; }
+  v('cdTitulo').textContent = cr.nombre;
+  v('cdSub').textContent = (g.n || 'Granja') + ' · ' + fechaBonita(cr.inicio) +
+                           (cr.fin ? ' → ' + fechaBonita(cr.fin) : ' → hoy') +
+                           ' · ' + nombresSilos(crGi, cr.silos);
+  v('cdCuerpo').innerHTML = '<div class="vacio" style="padding:24px;">⏳ Leyendo el historial de ThingSpeak…</div>';
+  mostrarModal('modalCrDet');
+  calcularConsumo(crGi, cr, function(res){ pintarCrDet(cr, res); });
+}
+
+function caja(valor, texto){ return '<div class="cr-box"><b>' + valor + '</b><span>' + texto + '</span></div>'; }
+
+function cajaHeadline(etq, valor, estado){
+  var h = '<div class="cr-hl-item' + (estado ? ' ' + estado.nivel : '') + '">';
+  h += '<span class="cr-hl-etq">' + etq + '</span>';
+  h += '<b class="cr-hl-num">' + valor + '</b>';
+  if (estado) h += '<span class="cr-hl-estado">' + estado.texto + '</span>';
+  else if (valor === '--') h += '<span class="cr-hl-estado sin">Sin datos aún</span>';
+  return h + '</div>';
+}
+
+function botonesCr(cr, conExcel){
+  var h = '<div class="cr-botones">';
+  h += '<button id="cdPesaje">⚖️ Anotar pesaje</button>';
+  h += '<button id="cdMuertas">🪶 Mortandad</button>';
+  h += '<button id="cdCerrarCr">' + (cr.fin ? '✏️ Editar cierre' : '🏁 Cerrar crianza') + '</button>';
+  if (conExcel) h += '<button id="cdExcel" class="verde">📥 Exportar Excel</button>';
+  h += '<button id="cdBorrar" class="rojo">🗑 Borrar crianza</button>';
+  return h + '</div>';
+}
+
+function pintarCrDet(cr, res){
+  if (crId !== cr.id || v('modalCrDet').style.display === 'none') return;   // ya se cerró
+  if (res.err){
+    v('cdCuerpo').innerHTML = '<div class="cr-aviso">' + esc(res.err) + '</div>' + botonesCr(cr, false);
+    enganchesCrDet(cr, null);
+    return;
+  }
+  var st = estadisticasCrianza(cr, res.totalKg);
+  var h = '';
+  for (var a = 0; a < res.avisos.length; a++) h += '<div class="cr-falta">' + esc(res.avisos[a]) + '</div>';
+  h += '<div class="cr-headline">';
+  h += cajaHeadline('FCR', st.fcr ? st.fcr.toFixed(2) : '--', st.fcr ? estadoFCR(st.fcr) : null);
+  h += cajaHeadline('FEP', st.fep ? String(Math.round(st.fep)) : '--', st.fep ? estadoFEP(st.fep) : null);
+  h += '</div>';
+  h += '<div class="cr-stats">';
+  h += caja(fmtKg(res.totalKg), 'kg consumidos');
+  h += caja(st.porAve !== null ? st.porAve.toFixed(2) : '--', 'kg por ave');
+  h += caja(cr.aves ? fmtKg(st.vivas) : '--', 'aves vivas');
+  h += caja(st.viab !== null && cr.aves ? st.viab.toFixed(1) + '%' : '--', 'viabilidad');
+  h += caja(st.pesoKg ? st.pesoKg.toFixed(3) : '--', 'peso prom. (kg)');
+  h += caja(String(st.edad), cr.fin ? 'días (total)' : 'días (hoy)');
+  h += '</div>';
+  var falta = [];
+  if (!cr.aves) falta.push('las aves entradas (en 🪶 o al cerrar)');
+  if (!st.pesoKg) falta.push('un pesaje o los kilos vendidos');
+  if (falta.length) h += '<div class="cr-falta">Para el FCR y el FEP falta: ' + falta.join(' y ') + '.</div>';
+  h += '<h3 style="font-size:1em;color:var(--tinta);margin:10px 0 4px;">🌽 Consumo por día (kg)</h3>';
+  h += '<canvas id="crGrafica" width="660" height="170"></canvas>';
+  if (res.recargas.length){
+    h += '<div class="cr-sub" style="margin-top:6px;">🚚 Recargas de alimento detectadas: ' + res.recargas.length +
+         ' (' + fmtKg(res.totalRecargas) + ' kg en total). El detalle sale en el Excel.</div>';
+  }
+  h += botonesCr(cr, true);
+  v('cdCuerpo').innerHTML = h;
+  dibujarBarrasConsumo(v('crGrafica'), res.dias);
+  enganchesCrDet(cr, res);
+}
+
+function enganchesCrDet(cr, res){
+  v('cdPesaje').addEventListener('click', function(){ abrirPesaje(cr); });
+  v('cdMuertas').addEventListener('click', function(){
+    v('mmMuertas').value = cr.muertas || '';
+    mostrarModal('modalMuertas');
+  });
+  v('cdCerrarCr').addEventListener('click', function(){ abrirCierre(cr); });
+  var be = v('cdExcel');
+  if (be) be.addEventListener('click', function(){ exportarExcel(crGi, cr, res); });
+  v('cdBorrar').addEventListener('click', function(){
+    confirmarAccion(
+      '¿Borrar la crianza "' + cr.nombre + '" y sus datos anotados? (El historial de ThingSpeak no se toca.)',
+      'Borrar crianza',
+      function(){
+        var g = granjas[crGi];
+        for (var i = 0; i < g.crianzas.length; i++)
+          if (g.crianzas[i].id === cr.id){ g.crianzas.splice(i, 1); break; }
+        guardarGranjas(granjas);
+        abrirCrianzas(crGi);
+      },
+      function(){ mostrarModal('modalCrDet'); }
+    );
+  });
+}
+
+// ---- Gráfica de barras del consumo diario ----
+function escalaLinda(x){
+  var p = Math.pow(10, Math.floor(Math.log(x) / Math.LN10));
+  var b = x / p;
+  return (b <= 1 ? 1 : b <= 2 ? 2 : b <= 5 ? 5 : 10) * p;
+}
+
+function dibujarBarrasConsumo(c, dias){
+  if (!c) return;
+  var g2 = c.getContext('2d');
+  var W = c.width, H = c.height;
+  var mL = 46, mR = 6, mT = 8, mB = 20;
+  g2.clearRect(0, 0, W, H);
+  var max = 0;
+  for (var i = 0; i < dias.length; i++) if (dias[i].kg > max) max = dias[i].kg;
+  if (max <= 0){
+    g2.fillStyle = '#666'; g2.font = '12px sans-serif'; g2.textAlign = 'center';
+    g2.fillText('Todavía no hay consumo medido en este período.', W / 2, H / 2);
+    return;
+  }
+  max = max * 1.15;
+  function Y(kg){ return mT + (1 - kg / max) * (H - mT - mB); }
+  var ancho = (W - mL - mR) / dias.length;
+
+  g2.strokeStyle = '#e3e3e3'; g2.fillStyle = '#666'; g2.font = '11px sans-serif';
+  g2.lineWidth = 1; g2.textAlign = 'right';
+  var paso = escalaLinda(max / 4);
+  for (var yv = 0; yv <= max; yv += paso){
+    g2.beginPath(); g2.moveTo(mL, Y(yv)); g2.lineTo(W - mR, Y(yv)); g2.stroke();
+    g2.fillText(fmtKg(yv), mL - 4, Y(yv) + 4);
+  }
+  for (var j = 0; j < dias.length; j++){
+    var x = mL + j * ancho;
+    if (!dias[j].conDato){            // día sin datos: banda gris de fondo
+      g2.fillStyle = 'rgba(0,0,0,.05)';
+      g2.fillRect(x, mT, ancho, H - mT - mB);
+    }
+    if (dias[j].kg > 0){
+      g2.fillStyle = '#3fae4c';
+      g2.fillRect(x + ancho * 0.12, Y(dias[j].kg), Math.max(1, ancho * 0.76), (H - mB) - Y(dias[j].kg));
+    }
+  }
+  g2.fillStyle = '#666'; g2.textAlign = 'center';
+  var cada = Math.max(1, Math.ceil(dias.length / 8));
+  for (var k = 0; k < dias.length; k += cada)
+    g2.fillText('d' + dias[k].ndia, mL + (k + 0.5) * ancho, H - 6);
+}
+
+// ---- Ventanas chicas de las crianzas ----
+function abrirNuevaCrianza(){
+  var d = datos[crGi];
+  var silos = (d && d.silos) ? d.silos : [];
+  var h = '';
+  for (var i = 0; i < silos.length; i++){
+    h += '<label style="margin:0;color:var(--tinta);font-size:1em;"><input type="checkbox" value="' + silos[i].f + '"' +
+         (silos.length === 1 ? ' checked' : '') + '> ' + esc(silos[i].nombre) + '</label><br>';
+  }
+  if (!silos.length) h = '<span class="nota">Los silos de la granja todavía no cargaron: cerrá esta ventana, esperá unos segundos y probá de nuevo.</span>';
+  v('cnSilos').innerHTML = h;
+  v('cnNombre').value = '';
+  v('cnInicio').value = hoyStr();
+  v('cnAves').value = '';
+  mostrarModal('modalCrNueva');
+}
+
+function abrirPesaje(cr){
+  v('mpFecha').value = hoyStr();
+  v('mpPeso').value = '';
+  pintarListaPesajes(cr);
+  mostrarModal('modalPesaje');
+}
+
+function pintarListaPesajes(cr){
+  var ps = cr.pesajes || [], h = '';
+  for (var i = ps.length - 1; i >= 0; i--){
+    h += '<div><span>' + fechaBonita(ps[i].f) + ' — ' + fmtKg(ps[i].g) + ' g</span>' +
+         '<button data-borrapes="' + i + '" title="Borrar pesaje">✕</button></div>';
+  }
+  v('mpLista').innerHTML = h ? '<b>Pesajes anotados:</b>' + h : '';
+}
+
+function abrirCierre(cr){
+  v('ccTitulo').textContent = cr.fin ? '✏️ Editar cierre' : '🏁 Cerrar crianza';
+  v('ccFin').value = cr.fin || hoyStr();
+  v('ccMuertas').value = (cr.muertas || cr.muertas === 0) ? cr.muertas : '';
+  v('ccPeso').value = '';
+  v('ccKilos').value = cr.kilosVendidos || '';
+  mostrarModal('modalCierre');
+}
+
+var capSilos = [];   // silos que está pidiendo la ventana de capacidad
+function abrirModalCap(cr){
+  var g = granjas[crGi];
+  capSilos = cr.silos.slice();
+  var h = '';
+  for (var i = 0; i < capSilos.length; i++){
+    var f = capSilos[i];
+    h += '<label>' + esc(nombresSilos(crGi, [f])) + ' — kg con el silo lleno al 100%</label>' +
+         '<input type="number" min="1" id="cap_f' + f + '" value="' + ((g.cap && g.cap[f]) || '') + '" placeholder="ej: 14000">';
+  }
+  v('capCampos').innerHTML = h;
+  capSilos.forEach(function(f){
+    v('cap_f' + f).addEventListener('input', function(){
+      v('cap_f' + f).classList.remove('invalido');
+      limpiarErrorCampo('capCampos');
+    });
+  });
+  mostrarModal('modalCap');
+}
+
+// ---- Botones de las ventanas de crianzas (los elementos son fijos: se enganchan una vez) ----
+v('mcCerrar').addEventListener('click', cerrarModales);
+v('mcNueva').addEventListener('click', abrirNuevaCrianza);
+v('cdVolver').addEventListener('click', function(){ abrirCrianzas(crGi); });
+v('cnCancelar').addEventListener('click', function(){ abrirCrianzas(crGi); });
+v('capCancelar').addEventListener('click', function(){ abrirCrianzas(crGi); });
+v('mpCancelar').addEventListener('click', function(){ abrirCrDet(crId); });
+v('mmCancelar').addEventListener('click', function(){ abrirCrDet(crId); });
+v('ccCancelar').addEventListener('click', function(){ abrirCrDet(crId); });
+v('cnSilos').addEventListener('change', function(){ limpiarErrorCampo('cnSilos'); });
+v('cnInicio').addEventListener('input', function(){ limpiarErrorCampo('cnInicio'); });
+v('mpFecha').addEventListener('input', function(){ limpiarErrorCampo('mpFecha'); });
+v('mpPeso').addEventListener('input', function(){ limpiarErrorCampo('mpPeso'); });
+v('mmMuertas').addEventListener('input', function(){ limpiarErrorCampo('mmMuertas'); });
+v('ccFin').addEventListener('input', function(){ limpiarErrorCampo('ccFin'); });
+
+v('mcLista').addEventListener('click', function(e){
+  var n = e.target;
+  while (n && n !== v('mcLista')){
+    if (n.getAttribute && n.getAttribute('data-cr')){ abrirCrDet(n.getAttribute('data-cr')); return; }
+    n = n.parentNode;
+  }
+});
+
+v('cnGuardar').addEventListener('click', function(){
+  var g = granjas[crGi];
+  var marcados = v('cnSilos').querySelectorAll('input:checked');
+  var silos = [];
+  for (var i = 0; i < marcados.length; i++) silos.push(parseInt(marcados[i].value, 10));
+  limpiarErrorCampo('cnSilos'); limpiarErrorCampo('cnInicio');
+  var ok = true;
+  if (!silos.length){ marcarError('cnSilos', 'Marcá al menos un silo (el que alimenta ese galpón).'); ok = false; }
+  if (!v('cnInicio').value){ marcarError('cnInicio', 'Falta la fecha de entrada de los pollitos.'); ok = false; }
+  if (!ok) return;
+  var cr = {
+    id: 'c' + Date.now(),
+    nombre: v('cnNombre').value.trim() || ('Crianza ' + (g.crianzas.length + 1)),
+    silos: silos,
+    inicio: v('cnInicio').value,
+    fin: null,
+    aves: parseInt(v('cnAves').value, 10) || 0,
+    muertas: 0,
+    pesajes: [],
+    kilosVendidos: null
+  };
+  g.crianzas.push(cr);
+  guardarGranjas(granjas);
+  crId = cr.id;
+  if (!capacidadesListas(crGi, cr)) abrirModalCap(cr);
+  else abrirCrDet(cr.id);
+});
+
+v('mpGuardar').addEventListener('click', function(){
+  var cr = crianzaActual(); if (!cr) return;
+  var peso = parseFloat(v('mpPeso').value), fecha = v('mpFecha').value;
+  limpiarErrorCampo('mpFecha'); limpiarErrorCampo('mpPeso');
+  var ok = true;
+  if (!fecha){ marcarError('mpFecha', 'Falta la fecha del pesaje.'); ok = false; }
+  if (!(peso > 0)){ marcarError('mpPeso', 'Poné el peso promedio en gramos.'); ok = false; }
+  if (!ok) return;
+  cr.pesajes = cr.pesajes || [];
+  cr.pesajes.push({ f: fecha, g: peso });
+  cr.pesajes.sort(function(a, b){ return a.f.localeCompare(b.f); });
+  guardarGranjas(granjas);
+  abrirCrDet(cr.id);
+});
+
+v('mpLista').addEventListener('click', function(e){
+  var i = e.target.getAttribute && e.target.getAttribute('data-borrapes');
+  if (i === null || i === undefined || i === '') return;
+  var cr = crianzaActual(); if (!cr) return;
+  cr.pesajes.splice(parseInt(i, 10), 1);
+  guardarGranjas(granjas);
+  pintarListaPesajes(cr);
+});
+
+v('mmGuardar').addEventListener('click', function(){
+  var cr = crianzaActual(); if (!cr) return;
+  limpiarErrorCampo('mmMuertas');
+  var m = parseInt(v('mmMuertas').value, 10);
+  if (isNaN(m) || m < 0){ marcarError('mmMuertas', 'Poné el total de muertos (0 si no hubo).'); return; }
+  if (cr.aves && m > cr.aves){ marcarError('mmMuertas', 'Los muertos no pueden ser más que las aves entradas (' + cr.aves + ').'); return; }
+  cr.muertas = m;
+  guardarGranjas(granjas);
+  abrirCrDet(cr.id);
+});
+
+v('ccGuardar').addEventListener('click', function(){
+  var cr = crianzaActual(); if (!cr) return;
+  limpiarErrorCampo('ccFin');
+  var fin = v('ccFin').value;
+  if (!fin){ marcarError('ccFin', 'Falta la fecha de fin.'); return; }
+  if (fin < cr.inicio){ marcarError('ccFin', 'La fecha de fin no puede ser anterior al inicio (' + fechaBonita(cr.inicio) + ').'); return; }
+  cr.fin = fin;
+  var m = parseInt(v('ccMuertas').value, 10);
+  if (!isNaN(m) && m >= 0) cr.muertas = m;
+  var p = parseFloat(v('ccPeso').value);
+  if (p > 0){
+    cr.pesajes = cr.pesajes || [];
+    cr.pesajes.push({ f: fin, g: p });
+    cr.pesajes.sort(function(a, b){ return a.f.localeCompare(b.f); });
+  }
+  var kv = parseFloat(v('ccKilos').value);
+  cr.kilosVendidos = (kv > 0) ? kv : null;
+  guardarGranjas(granjas);
+  abrirCrDet(cr.id);
+});
+
+v('capGuardar').addEventListener('click', function(){
+  var g = granjas[crGi];
+  g.cap = g.cap || {};
+  limpiarErrorCampo('capCampos');
+  var faltan = [], valores = {};
+  for (var i = 0; i < capSilos.length; i++){
+    var f = capSilos[i];
+    var inp = v('cap_f' + f);
+    var val = parseFloat(inp.value);
+    if (!(val > 0)){ inp.classList.add('invalido'); faltan.push(nombresSilos(crGi, [f])); }
+    else { inp.classList.remove('invalido'); valores[f] = val; }
+  }
+  if (faltan.length){
+    marcarError('capCampos', 'Falta la capacidad en kg de: ' + faltan.join(', ') + '.');
+    return;
+  }
+  for (var f2 in valores) g.cap[f2] = valores[f2];
+  guardarGranjas(granjas);
+  consumoCache = {};                 // con capacidades nuevas hay que recalcular
+  if (crId) abrirCrDet(crId); else abrirCrianzas(crGi);
+});
+
+// ------------------------------------------------------------
+// EXCEL (.xlsx): un xlsx es un ZIP con XMLs adentro. Acá se arma
+// ese ZIP a mano (sin comprimir) para no depender de librerías
+// y que esta página siga siendo un solo archivo.
+// ------------------------------------------------------------
+var TABLA_CRC = null;
+function crc32(bytes){
+  if (!TABLA_CRC){
+    TABLA_CRC = [];
+    for (var n = 0; n < 256; n++){
+      var c = n;
+      for (var k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      TABLA_CRC[n] = c >>> 0;
+    }
+  }
+  var cr = 0xFFFFFFFF;
+  for (var i = 0; i < bytes.length; i++) cr = TABLA_CRC[(cr ^ bytes[i]) & 0xFF] ^ (cr >>> 8);
+  return (cr ^ 0xFFFFFFFF) >>> 0;
+}
+
+function zipSinComprimir(archivos){    // archivos: [{nombre, texto}] -> Blob
+  var enc = new TextEncoder();
+  var partes = [], centrales = [], offset = 0;
+  var ahora = new Date();
+  var horaDos = (ahora.getHours() << 11) | (ahora.getMinutes() << 5) | (ahora.getSeconds() >> 1);
+  var fechaDos = ((ahora.getFullYear() - 1980) << 9) | ((ahora.getMonth() + 1) << 5) | ahora.getDate();
+  for (var i = 0; i < archivos.length; i++){
+    var nombre = enc.encode(archivos[i].nombre);
+    var datos2 = enc.encode(archivos[i].texto);
+    var crc = crc32(datos2);
+    var loc = new DataView(new ArrayBuffer(30));
+    loc.setUint32(0, 0x04034b50, true);
+    loc.setUint16(4, 20, true);                    // versión mínima
+    loc.setUint16(8, 0, true);                     // método 0 = sin comprimir
+    loc.setUint16(10, horaDos, true);
+    loc.setUint16(12, fechaDos, true);
+    loc.setUint32(14, crc, true);
+    loc.setUint32(18, datos2.length, true);
+    loc.setUint32(22, datos2.length, true);
+    loc.setUint16(26, nombre.length, true);
+    partes.push(loc.buffer, nombre, datos2);
+    var cen = new DataView(new ArrayBuffer(46));
+    cen.setUint32(0, 0x02014b50, true);
+    cen.setUint16(4, 20, true);
+    cen.setUint16(6, 20, true);
+    cen.setUint16(10, 0, true);
+    cen.setUint16(12, horaDos, true);
+    cen.setUint16(14, fechaDos, true);
+    cen.setUint32(16, crc, true);
+    cen.setUint32(20, datos2.length, true);
+    cen.setUint32(24, datos2.length, true);
+    cen.setUint16(28, nombre.length, true);
+    cen.setUint32(42, offset, true);
+    centrales.push(cen.buffer, nombre);
+    offset += 30 + nombre.length + datos2.length;
+  }
+  var tamCentral = 0;
+  for (var j = 0; j < centrales.length; j++) tamCentral += centrales[j].byteLength;
+  var fin = new DataView(new ArrayBuffer(22));
+  fin.setUint32(0, 0x06054b50, true);
+  fin.setUint16(8, archivos.length, true);
+  fin.setUint16(10, archivos.length, true);
+  fin.setUint32(12, tamCentral, true);
+  fin.setUint32(16, offset, true);
+  return new Blob(partes.concat(centrales, [fin.buffer]),
+                  { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+
+function xmlEsc(t){
+  return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function colLetra(n){                  // 0 -> A, 1 -> B, 26 -> AA…
+  var s = ''; n++;
+  while (n > 0){ var r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); }
+  return s;
+}
+
+// Cada celda es {t:'texto'} o {n:número} o {f:'fórmula'}, con e = estilo
+// (0 normal, 1 encabezado, 2 celda amarilla para completar, 3 resultado calculado)
+function xmlHoja(filas, anchos){
+  var x = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+          '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">';
+  if (anchos && anchos.length){
+    x += '<cols>';
+    for (var i = 0; i < anchos.length; i++)
+      x += '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + anchos[i] + '" customWidth="1"/>';
+    x += '</cols>';
+  }
+  x += '<sheetData>';
+  for (var r = 0; r < filas.length; r++){
+    x += '<row r="' + (r + 1) + '">';
+    var fila = filas[r] || [];
+    for (var c = 0; c < fila.length; c++){
+      var cel = fila[c];
+      if (cel === null || cel === undefined) continue;
+      var ref = ' r="' + colLetra(c) + (r + 1) + '"';
+      var est = cel.e ? ' s="' + cel.e + '"' : '';
+      if (cel.f !== undefined){
+        x += '<c' + ref + est + '><f>' + xmlEsc(cel.f) + '</f></c>';
+      } else if (cel.n !== undefined && cel.n !== null && isFinite(cel.n)){
+        x += '<c' + ref + est + '><v>' + cel.n + '</v></c>';
+      } else if (cel.t !== undefined && cel.t !== ''){
+        x += '<c' + ref + est + ' t="inlineStr"><is><t xml:space="preserve">' + xmlEsc(cel.t) + '</t></is></c>';
+      } else if (est){
+        x += '<c' + ref + est + '/>';
+      }
+    }
+    x += '</row>';
+  }
+  return x + '</sheetData></worksheet>';
+}
+
+function generarXLSX(hojas){           // hojas: [{nombre, filas, anchos}] -> Blob
+  var tipos = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+    '<Default Extension="xml" ContentType="application/xml"/>' +
+    '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+    '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>';
+  var wbHojas = '', wbRels = '';
+  var archivos = [];
+  for (var i = 0; i < hojas.length; i++){
+    tipos += '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
+    wbHojas += '<sheet name="' + xmlEsc(hojas[i].nombre) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>';
+    wbRels += '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>';
+    archivos.push({ nombre: 'xl/worksheets/sheet' + (i + 1) + '.xml', texto: xmlHoja(hojas[i].filas, hojas[i].anchos) });
+  }
+  tipos += '</Types>';
+  wbRels += '<Relationship Id="rId' + (hojas.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>';
+
+  archivos.push({ nombre: '[Content_Types].xml', texto: tipos });
+  archivos.push({ nombre: '_rels/.rels', texto:
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>' +
+    '</Relationships>' });
+  archivos.push({ nombre: 'xl/workbook.xml', texto:
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
+    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+    '<sheets>' + wbHojas + '</sheets>' +
+    '<calcPr fullCalcOnLoad="1"/></workbook>' });
+  archivos.push({ nombre: 'xl/_rels/workbook.xml.rels', texto:
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + wbRels + '</Relationships>' });
+  archivos.push({ nombre: 'xl/styles.xml', texto:
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font>' +
+    '<font><b/><sz val="11"/><name val="Calibri"/></font></fonts>' +
+    '<fills count="4"><fill><patternFill patternType="none"/></fill>' +
+    '<fill><patternFill patternType="gray125"/></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFFFF3C4"/></patternFill></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFE2F0D9"/></patternFill></fill></fills>' +
+    '<borders count="1"><border/></borders>' +
+    '<cellStyleXfs count="1"><xf/></cellStyleXfs>' +
+    '<cellXfs count="4"><xf xfId="0"/>' +
+    '<xf xfId="0" fontId="1" applyFont="1"/>' +
+    '<xf xfId="0" fillId="2" applyFill="1"/>' +
+    '<xf xfId="0" fontId="1" fillId="3" applyFont="1" applyFill="1"/></cellXfs>' +
+    '</styleSheet>' });
+  return zipSinComprimir(archivos);
+}
+
+function descargarBlob(blob, nombre){
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = nombre;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); if (a.parentNode) a.parentNode.removeChild(a); }, 2000);
+}
+
+function exportarExcel(gi, cr, res){
+  var g = granjas[gi];
+  var st = estadisticasCrianza(cr, res.totalKg);
+  var H = 1, E = 2, R = 3;    // estilos: encabezado, entrada (amarilla), resultado
+
+  // --- Hoja "Resumen": las celdas amarillas se corrigen en Excel y
+  //     las fórmulas de FCR/FEP se recalculan solas (filas fijas 8-19)
+  var fr = [
+    [{t:'Crianza', e:H}, {t:cr.nombre}],
+    [{t:'Granja', e:H}, {t:g.n || ''}],
+    [{t:'Silos', e:H}, {t:nombresSilos(gi, cr.silos)}],
+    [{t:'Inicio', e:H}, {t:fechaBonita(cr.inicio)}],
+    [{t:'Fin', e:H}, {t:cr.fin ? fechaBonita(cr.fin) : 'en curso'}],
+    [],
+    [{t:'Completá o corregí las celdas amarillas: el resto se calcula solo.', e:H}],
+    [{t:'Edad (días)'}, {n:st.edad, e:E}],
+    [{t:'Aves entradas'}, {n:cr.aves || 0, e:E}],
+    [{t:'Aves muertas'}, {n:cr.muertas || 0, e:E}],
+    [{t:'Aves vivas'}, {f:'B9-B10', e:R}],
+    [{t:'Viabilidad (%)'}, {f:'IF(B9>0,(B9-B10)/B9*100,"")', e:R}],
+    [{t:'Peso promedio (kg por ave)'}, {n:st.pesoKg ? red3(st.pesoKg) : 0, e:E}],
+    [{t:'Kilos totales vendidos (opcional)'}, {n:cr.kilosVendidos || 0, e:E}],
+    [{t:'Kg de pollo producidos'}, {f:'IF(B14>0,B14,B11*B13)', e:R}],
+    [{t:'Alimento consumido (kg)'}, {n:red1(res.totalKg), e:E}],
+    [{t:'Consumo por ave (kg)'}, {f:'IF(B11>0,B16/B11,"")', e:R}],
+    [{t:'FCR (kg alimento por kg de pollo)'}, {f:'IF(B15>0,B16/B15,"")', e:R}],
+    [{t:'FEP (factor de eficiencia productiva)'}, {f:'IFERROR((B12*B13)/(B8*B18)*100,"")', e:R}],
+    [],
+    [{t:'El consumo sale de los sensores de los silos (lo que bajó el nivel, descontando las recargas).'}]
+  ];
+
+  // --- Hoja "Consumo diario"
+  var enc2 = [{t:'Fecha', e:H}, {t:'Día', e:H}];
+  var s2;
+  for (s2 = 0; s2 < cr.silos.length; s2++) enc2.push({t:'Consumo ' + nombresSilos(gi, [cr.silos[s2]]) + ' (kg)', e:H});
+  enc2.push({t:'Total del día (kg)', e:H}, {t:'Recargas del día (kg)', e:H});
+  for (s2 = 0; s2 < cr.silos.length; s2++) enc2.push({t:'% ' + nombresSilos(gi, [cr.silos[s2]]) + ' al final del día', e:H});
+  var fc = [enc2];
+  for (var d2 = 0; d2 < res.dias.length; d2++){
+    var dia2 = res.dias[d2];
+    var fila2 = [{t:fechaBonita(dia2.fecha)}, {n:dia2.ndia}];
+    for (s2 = 0; s2 < cr.silos.length; s2++){
+      var vSilo = dia2.porSilo[cr.silos[s2]];
+      fila2.push(vSilo === undefined ? {} : {n:red1(Math.max(0, vSilo))});
+    }
+    fila2.push({n:red1(dia2.kg)}, dia2.recargas > 0 ? {n:red1(dia2.recargas)} : {});
+    for (s2 = 0; s2 < cr.silos.length; s2++){
+      var pf = dia2.pctFin[cr.silos[s2]];
+      fila2.push(pf === undefined ? {} : {n:pf});
+    }
+    fc.push(fila2);
+  }
+  var filaTot = [{t:'TOTAL', e:H}, {}];
+  var ultFila = fc.length;              // la fila del encabezado es la 1
+  for (s2 = 0; s2 < cr.silos.length + 2; s2++){
+    var col = colLetra(2 + s2);
+    filaTot.push({f:'SUM(' + col + '2:' + col + ultFila + ')', e:R});
+  }
+  fc.push(filaTot);
+  var anchosC = [12, 6];
+  for (s2 = 0; s2 < cr.silos.length; s2++) anchosC.push(22);
+  anchosC.push(16, 18);
+  for (s2 = 0; s2 < cr.silos.length; s2++) anchosC.push(22);
+
+  // --- Hoja "Recargas"
+  var fg = [[{t:'Fecha', e:H}, {t:'Silo', e:H}, {t:'Kg estimados', e:H}]];
+  for (var r2 = 0; r2 < res.recargas.length; r2++){
+    fg.push([{t:fechaBonita(res.recargas[r2].fecha)},
+             {t:nombresSilos(gi, [res.recargas[r2].f])},
+             {n:red1(res.recargas[r2].kg)}]);
+  }
+  if (res.recargas.length){
+    fg.push([{t:'TOTAL', e:H}, {}, {f:'SUM(C2:C' + (res.recargas.length + 1) + ')', e:R}]);
+    fg.push([]);
+    fg.push([{t:'Sirve para cotejar con los remitos del camión de alimento.'}]);
+  } else {
+    fg.push([{t:'No se detectaron recargas en el período.'}]);
+  }
+
+  // --- Hoja "Pesajes"
+  var fp = [[{t:'Fecha', e:H}, {t:'Peso promedio (g)', e:H}]];
+  var ps2 = cr.pesajes || [];
+  for (var p2 = 0; p2 < ps2.length; p2++) fp.push([{t:fechaBonita(ps2[p2].f)}, {n:ps2[p2].g}]);
+  if (!ps2.length) fp.push([{t:'Sin pesajes anotados. Se pueden cargar desde el panel.'}]);
+
+  var blob = generarXLSX([
+    { nombre:'Resumen', filas:fr, anchos:[34, 18] },
+    { nombre:'Consumo diario', filas:fc, anchos:anchosC },
+    { nombre:'Recargas', filas:fg, anchos:[12, 24, 14] },
+    { nombre:'Pesajes', filas:fp, anchos:[12, 18] }
+  ]);
+  function limpio(s){ return String(s || '').replace(/[^A-Za-z0-9áéíóúñÁÉÍÓÚÑ _-]/g, '').trim().replace(/\s+/g, '_'); }
+  descargarBlob(blob, (limpio(g.n) || 'granja') + '_' + (limpio(cr.nombre) || 'crianza') + '_' + cr.inicio + '.xlsx');
+}
+
+// ------------------------------------------------------------
+// ARRANQUE
+// ------------------------------------------------------------
+document.querySelectorAll('#pantallaRol .rol').forEach(function(b){
+  b.addEventListener('click', function(){
+    localStorage.setItem('silo_rol', b.getAttribute('data-rol'));
+    pintar();
+    if (!granjas.length) abrirModalGranja();
+  });
+});
+
+// Tocar un silo (los silos se redibujan: el click va en el contenedor)
+v('lista').addEventListener('click', function(e){
+  var n = e.target;
+  while (n && n !== document.body){
+    if (n.getAttribute){
+      var ed = n.getAttribute('data-editar');
+      if (ed !== null && ed !== undefined && ed !== ''){ abrirModalGranja(parseInt(ed,10)); return; }
+      var cz = n.getAttribute('data-crianzas');
+      if (cz !== null && cz !== undefined && cz !== ''){ abrirCrianzas(parseInt(cz,10)); return; }
+      var rigi = n.getAttribute('data-ri-gi');
+      if (rigi !== null && rigi !== undefined && rigi !== ''){
+        abrirDetalle(parseInt(rigi,10), parseInt(n.getAttribute('data-ri-f'),10), n);
+        return;
+      }
+      if (n.classList && n.classList.contains('msilo')){
+        abrirDetalle(parseInt(n.getAttribute('data-gi'),10), parseInt(n.getAttribute('data-f'),10), n);
+        return;
+      }
+    }
+    n = n.parentNode;
+  }
+});
+v('btnCerrar').addEventListener('click', cerrarDetalle);
+v('fondoDet').addEventListener('click', cerrarDetalle);
+v('dtHandle').addEventListener('pointerdown', empezarArrastre);
+v('dtHandle').addEventListener('pointermove', moverArrastre);
+v('dtHandle').addEventListener('pointerup', terminarArrastre);
+v('dtHandle').addEventListener('pointercancel', terminarArrastre);
+document.addEventListener('keydown', function(e){ if (e.key === 'Escape'){ cerrarDetalle(); cerrarModales(); } });
+
+pintar();
+refrescarTodas();
+setInterval(refrescarTodas, 60000);   // ThingSpeak actualiza cada 15 min: con leer 1 vez por minuto sobra
+</script>
+</body>
+</html>
